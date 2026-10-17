@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_identidad`) · db05 redis-state |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Sin código: solo documentación inicial |
+| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
 
 ## Qué hace
 
@@ -75,6 +75,17 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 - **PV-06:** mecanismo de validación del JWT en inf01 (`auth_request` contra `/auth/verificar`, OpenResty o validación en cada servicio con el JWKS). Nginx open source no valida JWT por sí solo.
 - Alternativa de no construir: Keycloak como proveedor de identidad, dejando en ms01 solo el perfil.
+
+## Ejecución local
+
+Esqueleto generado con Spring Initializr: Spring Boot 4.1.1, Maven, Java 17 (dependencias iniciales: web, security, validation, actuator). Las demás librerías del stack previsto se agregan cuando se implementen.
+
+```bash
+./mvnw test              # pruebas
+./mvnw spring-boot:run   # levanta el servicio en http://localhost:8080
+```
+
+Requiere JDK 17 o superior.
 
 ## Referencias
 
