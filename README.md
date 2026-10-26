@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_identidad`) · db05 redis-state |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
+| Estado | Registro, login con MFA (código por ms08) y emisión/verificación de JWT RS256; outbox sin publicador todavía |
 
 ## Qué hace
 
@@ -78,14 +78,51 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 ## Ejecución local
 
-Esqueleto generado con Spring Initializr: Spring Boot 4.1.1, Maven, Java 17 (dependencias iniciales: web, security, validation, actuator). Las demás librerías del stack previsto se agregan cuando se implementen.
+Spring Boot 4.1.1, Maven, Java 17. Necesita PostgreSQL (db01, base `bd_identidad`), Redis (db05) y ms08 para enviar el código MFA. Flyway crea el esquema al arrancar (`src/main/resources/db/migration`).
 
 ```bash
-./mvnw test              # pruebas
-./mvnw spring-boot:run   # levanta el servicio en http://localhost:8080
+# Infraestructura temporal para desarrollo
+docker run -d --rm --name db01-local -e POSTGRES_USER=ms01 -e POSTGRES_PASSWORD=ms01local \
+  -e POSTGRES_DB=bd_identidad -p 127.0.0.1:5401:5432 postgres:17
+docker run -d --rm --name db05-local -p 127.0.0.1:6390:6379 redis:7-alpine redis-server --requirepass redislocal
+
+# ms08 en modo simulado (desde su repo): NOTIFICACIONES_MODO=simulado ENVIOS_PRUEBA_HABILITADOS=true PORT=3108 node dist/main.js
+
+JDBC_DATABASE_URL=jdbc:postgresql://localhost:5401/bd_identidad POSTGRES_USER=ms01 POSTGRES_PASSWORD=ms01local \
+REDIS_STATE_URL=redis://:redislocal@localhost:6390/0 MS08_URL=http://localhost:3108 \
+./mvnw spring-boot:run   # http://localhost:8080
 ```
 
-Requiere JDK 17 o superior.
+### Variables de entorno
+
+En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf05); las propias de ms01 deben ir en Infisical (`/ms01`, pendiente).
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `JDBC_DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `localhost:5432/bd_identidad`, `ms01`, vacío | db01. |
+| `REDIS_STATE_URL` | `redis://localhost:6379/0` | db05: `mfa:{userId}`, `mfa:intentos:{userId}`. |
+| `MS08_URL`, `MS08_TIMEOUT` | `http://ms08:3000`, `5s` | Envío síncrono del código MFA. |
+| `MS01_JWT_LLAVE_PRIVADA` | vacío | PEM PKCS#8 RSA. Vacío: llave temporal (los tokens mueren al reiniciar). |
+| `MS01_JWT_EMISOR`, `MS01_JWT_DURACION` | `acciones-ud-ms01`, `15m` | Claim `iss` y vigencia del access token. |
+| `MS01_MFA_PIMIENTA` | vacío | Secreto del HMAC del código. Vacío: aleatoria por arranque. |
+| `MS01_MFA_VIGENCIA`, `MS01_MFA_INTENTOS_MAXIMOS` | `5m`, `5` | Vigencia del código e intentos antes de invalidarlo. |
+
+### Calidad
+
+```bash
+./mvnw verify   # javac -Werror, pruebas, Checkstyle, PMD y cobertura JaCoCo >= 80 %
+```
+
+Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `target/site/jacoco/index.html`.
+
+### Pruebas de integración (Postman)
+
+`postman/ms01-identidad.postman_collection.json` recorre registro → login → lectura del código en el buzón de ms08 simulado → verificación MFA → `GET /auth/verificar`, más los casos de error (409, 400, 401, 429).
+
+```bash
+npx -y newman run postman/ms01-identidad.postman_collection.json -e postman/local.postman_environment.json \
+  --env-var baseUrl=http://localhost:8080 --env-var ms08Url=http://localhost:3108
+```
 
 ## Referencias
 

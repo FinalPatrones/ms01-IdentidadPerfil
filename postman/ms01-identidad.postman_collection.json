@@ -1,0 +1,606 @@
+{
+  "info": {
+    "name": "ms01 Identidad y Perfil — integración",
+    "description": "Pruebas de integración del primer bloque de autenticación: registro, login con MFA (código enviado por ms08), emisión y verificación del JWT. Requiere ms01 con db01 (PostgreSQL) y db05 (Redis), y ms08 en modo simulado con ENVIOS_PRUEBA_HABILITADOS=true para leer el código del buzón.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Salud",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/actuator/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 UP', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().status).to.eql('UP');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "JWKS público",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/.well-known/jwks.json",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const llave = pm.response.json().keys[0];",
+              "pm.test('200 con una llave RSA pública', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(llave.kty).to.eql('RSA');",
+              "  pm.expect(llave.kid).to.be.a('string');",
+              "});",
+              "pm.test('no expone la parte privada', () => {",
+              "  ['d', 'p', 'q', 'dp', 'dq', 'qi'].forEach((k) => pm.expect(llave).to.not.have.property(k));",
+              "});",
+              "pm.collectionVariables.set('kid', llave.kid);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Registro",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correo}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Correo único por ejecución para poder repetir la colección.",
+              "pm.collectionVariables.set('correo', `ana+${Date.now()}@ejemplo.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const cuerpo = pm.response.json();",
+              "pm.test('201 inversionista activo', () => {",
+              "  pm.response.to.have.status(201);",
+              "  pm.expect(cuerpo.roles).to.eql(['INVERSIONISTA']);",
+              "  pm.expect(cuerpo.estado).to.eql('ACTIVO');",
+              "  pm.expect(cuerpo.correo).to.eql(pm.collectionVariables.get('correo'));",
+              "});",
+              "pm.test('no devuelve contraseña ni hash', () => {",
+              "  pm.expect(pm.response.text()).to.not.include(pm.variables.get('contrasena'));",
+              "  pm.expect(cuerpo).to.not.have.property('hashContrasena');",
+              "});",
+              "pm.collectionVariables.set('usuarioId', cuerpo.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Registro con correo repetido (mayúsculas)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correoMayusculas}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('correoMayusculas', pm.collectionVariables.get('correo').toUpperCase());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('409 conflicto', () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Registro inválido",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"no-es-correo\",\n  \"telefono\": \"3001234567\",\n  \"contrasena\": \"corta\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400 con el detalle por campo', () => {",
+              "  pm.response.to.have.status(400);",
+              "  const errores = pm.response.json().errores;",
+              "  pm.expect(errores).to.have.all.keys('nombre', 'correo', 'telefono', 'contrasena');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login con contraseña incorrecta",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"Incorrecta999\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 sin decir qué falló', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().detail).to.eql('Correo o contraseña incorrectos');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login con correo inexistente",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"nadie@ejemplo.com\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 con el mismo mensaje', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().detail).to.eql('Correo o contraseña incorrectos');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const cuerpo = pm.response.json();",
+              "pm.test('202 con el desafío MFA', () => {",
+              "  pm.response.to.have.status(202);",
+              "  pm.expect(cuerpo.canal).to.eql('sms');",
+              "  pm.expect(cuerpo.expiraEn).to.be.above(0);",
+              "});",
+              "pm.test('destino enmascarado', () => {",
+              "  const tel = pm.variables.get('telefono');",
+              "  pm.expect(cuerpo.destino).to.not.eql(tel);",
+              "  pm.expect(cuerpo.destino.slice(-4)).to.eql(tel.slice(-4));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · leer el código del buzón simulado",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{ms08Url}}/interno/envios/simulados?destino={{telefonoQuery}}",
+          "host": [
+            "{{ms08Url}}"
+          ],
+          "path": [
+            "interno",
+            "envios",
+            "simulados"
+          ],
+          "query": [
+            {
+              "key": "destino",
+              "value": "{{telefonoQuery}}"
+            }
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// El \"+\" sin codificar llega como espacio en la query.",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(pm.variables.get('telefono')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "// Un código incorrecto garantizado para la siguiente prueba.",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA con código incorrecto",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigoIncorrecto}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 con 4 intentos restantes', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().intentosRestantes).to.eql(4);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA con código correcto",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const cuerpo = pm.response.json();",
+              "pm.test('200 con access token Bearer', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(cuerpo.tokenType).to.eql('Bearer');",
+              "  pm.expect(cuerpo.expiraEn).to.be.above(0);",
+              "});",
+              "const [cabecera, carga] = cuerpo.accessToken.split('.').slice(0, 2)",
+              "  .map((p) => JSON.parse(Buffer.from(p.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()));",
+              "pm.test('JWT RS256 firmado con la llave del JWKS', () => {",
+              "  pm.expect(cabecera.alg).to.eql('RS256');",
+              "  pm.expect(cabecera.kid).to.eql(pm.collectionVariables.get('kid'));",
+              "});",
+              "pm.test('claims del usuario', () => {",
+              "  pm.expect(carga.sub).to.eql(pm.collectionVariables.get('usuarioId'));",
+              "  pm.expect(carga.roles).to.eql(['INVERSIONISTA']);",
+              "  pm.expect(carga.estado).to.eql('ACTIVO');",
+              "  pm.expect(carga.exp - carga.iat).to.eql(cuerpo.expiraEn);",
+              "});",
+              "pm.collectionVariables.set('token', cuerpo.accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA reutilizando el código",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: el código es de un solo uso', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar token (auth_request de inf01)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204 con el usuario en cabeceras', () => {",
+              "  pm.response.to.have.status(204);",
+              "  pm.expect(pm.response.headers.get('X-Usuario-Id')).to.eql(pm.collectionVariables.get('usuarioId'));",
+              "  pm.expect(pm.response.headers.get('X-Usuario-Roles')).to.eql('INVERSIONISTA');",
+              "  pm.expect(pm.response.headers.get('X-Usuario-Estado')).to.eql('ACTIVO');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar sin token",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar con token alterado",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenAlterado}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const [c, p, f] = pm.collectionVariables.get('token').split('.');",
+              "// Cambia la carga sin volver a firmar.",
+              "const carga = JSON.parse(Buffer.from(p, 'base64').toString());",
+              "carga.roles = ['ADMINISTRADOR'];",
+              "const nueva = Buffer.from(JSON.stringify(carga)).toString('base64').replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+              "pm.collectionVariables.set('tokenAlterado', [c, nueva, f].join('.'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: la firma no coincide', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Agotar los intentos MFA",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"000000\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Nuevo login y 4 intentos fallidos; esta petición es el quinto.",
+              "const base = pm.variables.get('baseUrl');",
+              "const cuerpo = (o) => ({ mode: 'raw', raw: JSON.stringify(o) });",
+              "const cabeceras = { 'Content-Type': 'application/json' };",
+              "const correo = pm.collectionVariables.get('correo');",
+              "const intentar = (n) => {",
+              "  if (n === 0) return;",
+              "  pm.sendRequest({ url: `${base}/auth/mfa/verificar`, method: 'POST', header: cabeceras,",
+              "    body: cuerpo({ correo, codigo: '000000' }) }, () => intentar(n - 1));",
+              "};",
+              "pm.sendRequest({ url: `${base}/auth/login`, method: 'POST', header: cabeceras,",
+              "  body: cuerpo({ correo, contrasena: pm.variables.get('contrasena') }) }, () => intentar(4));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Si por azar 000000 fuera el código real, la prueba lo detecta como 200.",
+              "pm.test('429 al quinto intento', () => pm.response.to.have.status(429));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA después de agotar intentos",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"000000\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: el código quedó invalidado', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "correo",
+      "value": ""
+    },
+    {
+      "key": "correoMayusculas",
+      "value": ""
+    },
+    {
+      "key": "usuarioId",
+      "value": ""
+    },
+    {
+      "key": "kid",
+      "value": ""
+    },
+    {
+      "key": "codigo",
+      "value": ""
+    },
+    {
+      "key": "codigoIncorrecto",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "tokenAlterado",
+      "value": ""
+    }
+  ]
+}
