@@ -73,6 +73,16 @@ class AutenticacionServicioTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")
+    void elDesafioInformaElCanalConfigurado() {
+        AutenticacionServicio porWhatsapp = new AutenticacionServicio(
+            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, emisor,
+            Fixtures.propiedades("pimienta", "whatsapp"));
+
+        assertThat(porWhatsapp.iniciarSesion("ana@ejemplo.com", "Secreta123").canal()).isEqualTo("whatsapp");
+    }
+
+    @Test
     void contrasenaIncorrectaNoEnviaCodigo() {
         assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Otra12345"))
             .isInstanceOf(CredencialesInvalidasException.class);

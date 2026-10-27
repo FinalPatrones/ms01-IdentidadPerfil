@@ -95,7 +95,7 @@ REDIS_STATE_URL=redis://:redislocal@localhost:6390/0 MS08_URL=http://localhost:3
 
 ### Variables de entorno
 
-En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf05); las propias de ms01 deben ir en Infisical (`/ms01`, pendiente).
+En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf05); las propias llegan en `ms01.env`, que escribe el rol `secretos_servicios` de inf05 desde Infisical (`/compartidos` y `/ms01`).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -104,14 +104,18 @@ En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf
 | `MS08_URL`, `MS08_TIMEOUT` | `http://ms08:3000`, `5s` | Envío síncrono del código MFA. |
 | `MS01_JWT_LLAVE_PRIVADA` | vacío | PEM PKCS#8 RSA. Vacío: llave temporal (los tokens mueren al reiniciar). |
 | `MS01_JWT_EMISOR`, `MS01_JWT_DURACION` | `acciones-ud-ms01`, `15m` | Claim `iss` y vigencia del access token. |
-| `MS01_MFA_PIMIENTA` | vacío | Secreto del HMAC del código. Vacío: aleatoria por arranque. |
+| `MS01_MFA_PIMIENTA` | `SECRET_APP` | Secreto del HMAC del código. Por defecto es `SECRET_APP`, el secreto común (Infisical `/compartidos`); si ninguno está, aleatoria por arranque. |
 | `MS01_MFA_VIGENCIA`, `MS01_MFA_INTENTOS_MAXIMOS` | `5m`, `5` | Vigencia del código e intentos antes de invalidarlo. |
+| `MS01_MFA_CANAL` | `sms` | Canal de ms08 para el código: `sms` o `whatsapp`. En producción `whatsapp` mientras Twilio esté en sandbox (Infisical `/ms01`). |
 
 ### Calidad
 
 ```bash
-./mvnw verify   # javac -Werror, pruebas, Checkstyle, PMD y cobertura JaCoCo >= 80 %
+make calidad    # = ./mvnw verify: javac -Werror, pruebas, Checkstyle, PMD y cobertura JaCoCo >= 80 %
+make lint       # solo compilación, Checkstyle y PMD
 ```
+
+Lo mismo corre en `.github/workflows/calidad.yml` en cada PR hacia `main` (servidores de GitHub).
 
 Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `target/site/jacoco/index.html`.
 
@@ -120,8 +124,7 @@ Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `t
 `postman/ms01-identidad.postman_collection.json` recorre registro → login → lectura del código en el buzón de ms08 simulado → verificación MFA → `GET /auth/verificar`, más los casos de error (409, 400, 401, 429).
 
 ```bash
-npx -y newman run postman/ms01-identidad.postman_collection.json -e postman/local.postman_environment.json \
-  --env-var baseUrl=http://localhost:8080 --env-var ms08Url=http://localhost:3108
+make integracion MS01_URL=http://localhost:8080 MS08_URL=http://localhost:3108
 ```
 
 ## Referencias

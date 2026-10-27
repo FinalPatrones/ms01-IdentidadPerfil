@@ -7,11 +7,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-/** {@link EnvioMfa} por el endpoint síncrono {@code POST /interno/envios/mfa} de ms08. */
+/**
+ * {@link EnvioMfa} por el endpoint síncrono {@code POST /interno/envios/mfa} de ms08,
+ * por el canal de {@code MS01_MFA_CANAL} (WhatsApp mientras Twilio esté en sandbox).
+ */
 @Component
 public class Ms08EnvioMfa implements EnvioMfa {
 
     private final RestClient cliente;
+    private final String canal;
 
     public Ms08EnvioMfa(RestClient.Builder constructor, PropiedadesMs01 propiedades) {
         SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
@@ -21,6 +25,7 @@ public class Ms08EnvioMfa implements EnvioMfa {
             .baseUrl(propiedades.ms08().url())
             .requestFactory(fabrica)
             .build();
+        this.canal = propiedades.mfa().canal();
     }
 
     @Override
@@ -29,7 +34,7 @@ public class Ms08EnvioMfa implements EnvioMfa {
             cliente.post()
                 .uri("/interno/envios/mfa")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new SolicitudEnvioMfa(telefono, codigo, "sms"))
+                .body(new SolicitudEnvioMfa(telefono, codigo, canal))
                 .retrieve()
                 .toBodilessEntity();
         } catch (RestClientException e) {

@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.identidad.mfa;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import co.edu.udistrital.accionesud.identidad.Fixtures;
 import co.edu.udistrital.accionesud.identidad.PropiedadesMs01;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -42,9 +43,14 @@ class Ms08EnvioMfaTest {
     }
 
     private Ms08EnvioMfa cliente() {
+        return cliente("sms");
+    }
+
+    private Ms08EnvioMfa cliente(String canal) {
         String url = "http://localhost:" + servidor.getAddress().getPort();
+        PropiedadesMs01 base = Fixtures.propiedades("", canal);
         PropiedadesMs01 propiedades = new PropiedadesMs01(
-            null, null, new PropiedadesMs01.Ms08(url, Duration.ofSeconds(2)));
+            base.jwt(), base.mfa(), new PropiedadesMs01.Ms08(url, Duration.ofSeconds(2)));
         return new Ms08EnvioMfa(RestClient.builder(), propiedades);
     }
 
@@ -57,6 +63,13 @@ class Ms08EnvioMfaTest {
             .contains("\"destino\":\"+573001234567\"")
             .contains("\"codigo\":\"123456\"")
             .contains("\"canal\":\"sms\"");
+    }
+
+    @Test
+    void usaElCanalConfigurado() {
+        cliente("whatsapp").enviarCodigo("+573001234567", "123456");
+
+        assertThat(cuerpoRecibido.get()).contains("\"canal\":\"whatsapp\"");
     }
 
     @Test

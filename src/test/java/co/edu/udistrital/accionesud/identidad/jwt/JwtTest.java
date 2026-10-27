@@ -47,6 +47,7 @@ class JwtTest {
         assertThat(jwt.getClaimAsString("iss")).isEqualTo("acciones-ud-ms01");
         assertThat(jwt.getClaimAsStringList("roles")).containsExactly("INVERSIONISTA");
         assertThat(jwt.getClaimAsString("estado")).isEqualTo("ACTIVO");
+        assertThat(jwt.getClaimAsString("nombre")).isEqualTo("Ana Pérez");
         assertThat(jwt.getId()).isNotBlank();
         assertThat(jwt.getHeaders()).containsEntry("kid", llave.getKeyID()).containsEntry("alg", "RS256");
     }

@@ -32,6 +32,7 @@ public class AutenticacionServicio {
     private final EmisorTokens emisor;
     private final Duration vigenciaMfa;
     private final int intentosMaximos;
+    private final String canalMfa;
     /** Hash de relleno para que un correo inexistente tarde lo mismo que uno real. */
     private final String hashRelleno;
 
@@ -46,6 +47,7 @@ public class AutenticacionServicio {
         this.emisor = emisor;
         this.vigenciaMfa = propiedades.mfa().vigencia();
         this.intentosMaximos = propiedades.mfa().intentosMaximos();
+        this.canalMfa = propiedades.mfa().canal();
         this.hashRelleno = codificador.encode("relleno-para-tiempo-constante");
     }
 
@@ -67,7 +69,7 @@ public class AutenticacionServicio {
             almacen.eliminar(usuario.getId());
             throw e;
         }
-        return new DesafioMfa("sms", enmascararTelefono(usuario.getTelefono()), vigenciaMfa.toSeconds());
+        return new DesafioMfa(canalMfa, enmascararTelefono(usuario.getTelefono()), vigenciaMfa.toSeconds());
     }
 
     /** Paso 2: valida el código y emite el access token. El código es de un solo uso. */

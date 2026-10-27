@@ -250,7 +250,7 @@
               "const cuerpo = pm.response.json();",
               "pm.test('202 con el desafío MFA', () => {",
               "  pm.response.to.have.status(202);",
-              "  pm.expect(cuerpo.canal).to.eql('sms');",
+              "  pm.expect(['sms', 'whatsapp']).to.include(cuerpo.canal);",
               "  pm.expect(cuerpo.expiraEn).to.be.above(0);",
               "});",
               "pm.test('destino enmascarado', () => {",
@@ -377,6 +377,7 @@
               "  pm.expect(carga.sub).to.eql(pm.collectionVariables.get('usuarioId'));",
               "  pm.expect(carga.roles).to.eql(['INVERSIONISTA']);",
               "  pm.expect(carga.estado).to.eql('ACTIVO');",
+              "  pm.expect(carga.nombre).to.eql('Ana Pérez');",
               "  pm.expect(carga.exp - carga.iat).to.eql(cuerpo.expiraEn);",
               "});",
               "pm.collectionVariables.set('token', cuerpo.accessToken);"

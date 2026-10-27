@@ -27,6 +27,11 @@ Rama: `feat/ms01/autenticacion/registro-login-mfa-jwt` · Tareas S3-04, S3-05 (p
 - PMD señaló: excepción que no conservaba la causa (`CorreoYaRegistradoException`), campo con el mismo nombre que un método (JWKS), IP fija en una prueba y un campo de prueba que debía ser local. Corregidos.
 - Primer intento de Postman: el `+` del teléfono sin codificar en la query del buzón de ms08 llegaba como espacio (400). Se codifica con `encodeURIComponent`.
 
+## Actualización (misma fecha)
+
+- La pimienta MFA toma `SECRET_APP` (secreto común de las aplicaciones, Infisical `/compartidos`) si no hay `MS01_MFA_PIMIENTA`; inf05 entrega ambas.
+- Linters y pruebas: `Makefile` (`make calidad`, `make lint`, `make integracion`) y `.github/workflows/calidad.yml` en los PR hacia `main` (runner de GitHub). `make calidad` volvió a pasar: 50 pruebas, 0 violaciones, cobertura ≥ 80 %.
+
 ## Verificación
 
 - `./mvnw verify`: BUILD SUCCESS. 50 pruebas, 0 violaciones de Checkstyle y de PMD, cobertura de líneas 97,2 %.

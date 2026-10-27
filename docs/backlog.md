@@ -14,7 +14,9 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Pendiente
 
-- [ ] Generar la llave RSA y la pimienta MFA y guardarlas en Infisical (`/ms01`, Production): `MS01_JWT_LLAVE_PRIVADA`, `MS01_MFA_PIMIENTA`. Sin ellas cada reinicio invalida tokens y códigos.
+- [ ] Volver a `MS01_MFA_CANAL=sms` cuando la cuenta de Twilio deje de ser Trial y tenga número.
+
+- [ ] Generar la llave RSA y guardarla en Infisical (`/ms01`, Production) como `MS01_JWT_LLAVE_PRIVADA`. Sin ella cada reinicio invalida los tokens. (La pimienta MFA ya sale de `SECRET_APP`.)
 - [ ] Publicador del outbox hacia inf02 (`/critico`, exchange `acciones.eventos`) con publisher confirms — depende de S3-03.
 - [ ] Intereses de mercado y sector en el registro y `GET/PUT /usuarios/me/intereses` (S3-04, HU-09).
 - [ ] `POST /auth/mfa/reenviar` con límite de reenvíos.
@@ -23,4 +25,5 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [ ] Consumir `UsuarioRestringido`, `RestriccionLevantada`, `SuscripcionActivada/Cancelada`, `CuentaBrokerCreada` (inbox con `event_id`).
 - [ ] Limitar intentos de login por correo/IP (además del rate limit de inf01).
 - [ ] Revisar la prueba `contextLoads` con Testcontainers si el equipo decide tener integración también en JUnit.
-- [ ] Agregar `./mvnw verify` al workflow antes del despliegue (hoy el CD construye con `-DskipTests`).
+- [x] 25-oct · `Makefile` (`make calidad`) y `.github/workflows/calidad.yml` en los PR hacia `main`.
+- [x] 26-oct · Canal del MFA configurable (`MS01_MFA_CANAL`) y claim `nombre` en el token.

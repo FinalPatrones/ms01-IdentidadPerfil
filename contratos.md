@@ -36,12 +36,12 @@ Los errores siguen RFC 9457 (`application/problem+json`, con `detail`).
 | Ruta | Cuerpo | Respuesta |
 |---|---|---|
 | `POST /auth/registro` | `{ nombre, apellido, correo, telefono (E.164), contrasena (10–72, letras y números) }` | 201 `{ id, correo, nombre, apellido, roles: ["INVERSIONISTA"], estado: "ACTIVO", creadoEn }` · 400 con `errores` por campo · 409 correo repetido (sin distinguir mayúsculas). |
-| `POST /auth/login` | `{ correo, contrasena }` | 202 `{ canal: "sms", destino: "+57******4567", expiraEn: 300 }` · 401 (mismo mensaje si el correo no existe) · 503 si ms08 no pudo enviar. |
+| `POST /auth/login` | `{ correo, contrasena }` | 202 `{ canal: "sms" \| "whatsapp" (MS01_MFA_CANAL), destino: "+57******4567", expiraEn: 300 }` · 401 (mismo mensaje si el correo no existe) · 503 si ms08 no pudo enviar. |
 | `POST /auth/mfa/verificar` | `{ correo, codigo (6 dígitos) }` | 200 `{ accessToken, tokenType: "Bearer", expiraEn: 900 }` · 401 código incorrecto con `intentosRestantes`, o vencido/inexistente · 429 al agotar los intentos (el código se invalida). |
 | `GET /auth/verificar` | Cabecera `Authorization: Bearer …` | 204 con `X-Usuario-Id`, `X-Usuario-Roles` (separados por coma), `X-Usuario-Estado` · 401 si falta, está vencido, alterado o es de otro emisor. |
 | `GET /.well-known/jwks.json` | — | 200 con la llave pública RSA (`kty`, `kid`, `n`, `e`). |
 
-**Access token (JWT RS256):** `iss` = `MS01_JWT_EMISOR`, `sub` = id del usuario, `jti`, `iat`, `exp`, `roles` (lista), `estado`. La cabecera lleva `kid` = huella de la llave.
+**Access token (JWT RS256):** `iss` = `MS01_JWT_EMISOR`, `sub` = id del usuario, `jti`, `iat`, `exp`, `roles` (lista), `estado`, `nombre` (nombre y apellido, para mostrar). La cabecera lleva `kid` = huella de la llave.
 
 **Evento `UsuarioRegistrado`** (outbox, aún sin publicador): `{ eventId, tipo, ocurridoEn, usuarioId, correo, nombre, apellido, telefono, roles }`. Nunca incluye la contraseña.
 

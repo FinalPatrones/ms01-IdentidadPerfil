@@ -16,12 +16,13 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Component;
 
-/** Emite el access token RS256 con el usuario, sus roles y su estado. */
+/** Emite el access token RS256 con el usuario, su nombre, sus roles y su estado. */
 @Component
 public class EmisorTokens {
 
     public static final String CLAIM_ROLES = "roles";
     public static final String CLAIM_ESTADO = "estado";
+    public static final String CLAIM_NOMBRE = "nombre";
 
     private final JwtEncoder codificador;
     private final String idLlave;
@@ -48,6 +49,8 @@ public class EmisorTokens {
             .expiresAt(ahora.plus(duracion))
             .claim(CLAIM_ROLES, roles)
             .claim(CLAIM_ESTADO, usuario.getEstado().name())
+            // Para mostrar en la barra superior sin pedir el perfil completo.
+            .claim(CLAIM_NOMBRE, usuario.getNombre() + " " + usuario.getApellido())
             .build();
         JwsHeader cabecera = JwsHeader.with(SignatureAlgorithm.RS256).keyId(idLlave).type("JWT").build();
         String token = codificador.encode(JwtEncoderParameters.from(cabecera, claims)).getTokenValue();

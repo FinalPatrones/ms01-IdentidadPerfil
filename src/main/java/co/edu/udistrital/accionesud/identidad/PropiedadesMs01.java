@@ -1,6 +1,8 @@
 package co.edu.udistrital.accionesud.identidad;
 
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -14,8 +16,20 @@ public record PropiedadesMs01(Jwt jwt, Mfa mfa, Ms08 ms08) {
     public record Jwt(String emisor, Duration duracion, String llavePrivada) {
     }
 
-    /** Código MFA: vigencia, intentos por código y pimienta del HMAC. */
-    public record Mfa(Duration vigencia, int intentosMaximos, String pimienta) {
+    /**
+     * Código MFA: vigencia, intentos por código, pimienta del HMAC y canal de
+     * envío en ms08 ({@code sms} o {@code whatsapp}).
+     */
+    public record Mfa(Duration vigencia, int intentosMaximos, String pimienta, String canal) {
+
+        public static final Set<String> CANALES = Set.of("sms", "whatsapp");
+
+        public Mfa {
+            canal = canal == null || canal.isBlank() ? "sms" : canal.trim().toLowerCase(Locale.ROOT);
+            if (!CANALES.contains(canal)) {
+                throw new IllegalArgumentException("MS01_MFA_CANAL debe ser sms o whatsapp, no " + canal);
+            }
+        }
     }
 
     /** Cliente del endpoint interno de ms08. */
