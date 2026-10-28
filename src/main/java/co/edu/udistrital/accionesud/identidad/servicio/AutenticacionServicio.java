@@ -60,6 +60,9 @@ public class AutenticacionServicio {
             throw new CredencialesInvalidasException();
         }
         Usuario usuario = encontrado.get();
+        if (usuario.pendienteDeVerificacion()) {
+            throw new CuentaSinVerificarException();
+        }
 
         String codigo = codigos.generar();
         almacen.guardar(usuario.getId(), codigos.hash(usuario.getId(), codigo), vigenciaMfa);
@@ -72,9 +75,13 @@ public class AutenticacionServicio {
         return new DesafioMfa(canalMfa, enmascararTelefono(usuario.getTelefono()), vigenciaMfa.toSeconds());
     }
 
-    /** Paso 2: valida el código y emite el access token. El código es de un solo uso. */
+    /**
+     * Paso 2: valida el código y emite el access token. El código es de un solo uso.
+     * Una cuenta sin verificar nunca recibe token, aunque tenga el código de verificación.
+     */
     public TokenAcceso verificarMfa(String correo, String codigo) {
         Usuario usuario = usuarios.findByCorreo(Usuario.normalizarCorreo(correo))
+            .filter(u -> !u.pendienteDeVerificacion())
             .orElseThrow(CodigoMfaVencidoException::new);
         String hashGuardado = almacen.obtener(usuario.getId())
             .orElseThrow(CodigoMfaVencidoException::new);

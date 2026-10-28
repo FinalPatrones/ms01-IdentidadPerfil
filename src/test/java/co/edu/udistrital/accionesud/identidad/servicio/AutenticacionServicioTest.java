@@ -160,6 +160,27 @@ class AutenticacionServicioTest {
     }
 
     @Test
+    void unaCuentaSinVerificarNoPuedeIniciarSesion() {
+        Usuario pendiente = Fixtures.usuarioPendiente("Secreta123");
+        when(usuarios.findByCorreo("ana@ejemplo.com")).thenReturn(Optional.of(pendiente));
+
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123"))
+            .isInstanceOf(CuentaSinVerificarException.class);
+        verify(envio, never()).enviarCodigo(anyString(), anyString());
+    }
+
+    @Test
+    void elCodigoDeVerificacionNoSirveParaObtenerToken() {
+        Usuario pendiente = Fixtures.usuarioPendiente("Secreta123");
+        when(usuarios.findByCorreo("ana@ejemplo.com")).thenReturn(Optional.of(pendiente));
+        when(almacen.obtener(pendiente.getId())).thenReturn(Optional.of(codigos.hash(pendiente.getId(), "654321")));
+
+        assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "654321"))
+            .isInstanceOf(CodigoMfaVencidoException.class);
+        verify(emisor, never()).emitir(any());
+    }
+
+    @Test
     void enmascaraElTelefono() {
         assertThat(AutenticacionServicio.enmascararTelefono("+573001234567")).isEqualTo("+57******4567");
         assertThat(AutenticacionServicio.enmascararTelefono("+1234")).isEqualTo("***");

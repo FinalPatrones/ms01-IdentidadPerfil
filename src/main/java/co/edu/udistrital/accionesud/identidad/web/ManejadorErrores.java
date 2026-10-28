@@ -6,6 +6,11 @@ import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
+import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
+import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
+import co.edu.udistrital.accionesud.identidad.servicio.DocumentoYaRegistradoException;
+import co.edu.udistrital.accionesud.identidad.servicio.EnviosAgotadosException;
+import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
@@ -40,8 +45,15 @@ public class ManejadorErrores {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "El cuerpo no es un JSON válido");
     }
 
-    @ExceptionHandler(CorreoYaRegistradoException.class)
-    ProblemDetail correoRepetido(CorreoYaRegistradoException e) {
+    @ExceptionHandler(DatosRegistroInvalidosException.class)
+    ProblemDetail reglaDeRegistro(DatosRegistroInvalidosException e) {
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Datos inválidos");
+        problema.setProperty("errores", e.getErrores());
+        return problema;
+    }
+
+    @ExceptionHandler({CorreoYaRegistradoException.class, DocumentoYaRegistradoException.class})
+    ProblemDetail correoRepetido(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
@@ -57,8 +69,18 @@ public class ManejadorErrores {
         return problema;
     }
 
-    @ExceptionHandler(IntentosMfaAgotadosException.class)
-    ProblemDetail intentosAgotados(IntentosMfaAgotadosException e) {
+    @ExceptionHandler(CuentaSinVerificarException.class)
+    ProblemDetail sinVerificar(CuentaSinVerificarException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
+    @ExceptionHandler(UsuarioNoEncontradoException.class)
+    ProblemDetail noEncontrado(UsuarioNoEncontradoException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler({IntentosMfaAgotadosException.class, EnviosAgotadosException.class})
+    ProblemDetail intentosAgotados(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
     }
 
