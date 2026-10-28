@@ -26,7 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Verificación del teléfono antes de activar la cuenta (HU-06 CA2). Reutiliza el
+ * Verificación del contacto antes de activar la cuenta (HU-06 CA2): el correo con
+ * {@code MS01_MFA_CANAL=correo}, el teléfono con {@code sms} o {@code whatsapp}. Reutiliza el
  * mecanismo del MFA: código de 6 dígitos con HMAC en db05 ({@code mfa:{userId}}) y
  * envío síncrono por ms08. Mientras la cuenta está pendiente no se puede iniciar
  * sesión, así que el código guardado solo puede ser el de verificación.
@@ -50,6 +51,7 @@ public class VerificacionContactoServicio {
     private final Duration vigencia;
     private final int intentosMaximos;
     private final String canal;
+    private final boolean porCorreo;
     private final int enviosMaximos;
     private final Duration ventanaEnvios;
 
@@ -66,6 +68,7 @@ public class VerificacionContactoServicio {
         this.vigencia = ms01.mfa().vigencia();
         this.intentosMaximos = ms01.mfa().intentosMaximos();
         this.canal = ms01.mfa().canal();
+        this.porCorreo = ms01.mfa().porCorreo();
         this.enviosMaximos = registro.enviosMaximos();
         this.ventanaEnvios = registro.ventanaEnvios();
     }
@@ -79,7 +82,7 @@ public class VerificacionContactoServicio {
             return enviar(usuario);
         } catch (EnvioMfaException e) {
             LOG.warn("No se pudo enviar el código de verificación del usuario {}", usuario.getId());
-            return new Verificacion(canal, AutenticacionServicio.enmascararTelefono(usuario.getTelefono()),
+            return new Verificacion(canal, AutenticacionServicio.enmascararDestino(usuario, porCorreo),
                 vigencia.toSeconds(), false);
         }
     }
@@ -128,12 +131,12 @@ public class VerificacionContactoServicio {
         String codigo = codigos.generar();
         almacen.guardar(usuario.getId(), codigos.hash(usuario.getId(), codigo), vigencia);
         try {
-            envio.enviarCodigo(usuario.getTelefono(), codigo);
+            envio.enviarCodigo(AutenticacionServicio.destino(usuario, porCorreo), codigo);
         } catch (EnvioMfaException e) {
             almacen.eliminar(usuario.getId());
             throw e;
         }
-        return new Verificacion(canal, AutenticacionServicio.enmascararTelefono(usuario.getTelefono()),
+        return new Verificacion(canal, AutenticacionServicio.enmascararDestino(usuario, porCorreo),
             vigencia.toSeconds(), true);
     }
 

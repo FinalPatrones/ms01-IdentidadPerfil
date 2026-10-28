@@ -33,6 +33,7 @@ public class AutenticacionServicio {
     private final Duration vigenciaMfa;
     private final int intentosMaximos;
     private final String canalMfa;
+    private final boolean mfaPorCorreo;
     /** Hash de relleno para que un correo inexistente tarde lo mismo que uno real. */
     private final String hashRelleno;
 
@@ -48,6 +49,7 @@ public class AutenticacionServicio {
         this.vigenciaMfa = propiedades.mfa().vigencia();
         this.intentosMaximos = propiedades.mfa().intentosMaximos();
         this.canalMfa = propiedades.mfa().canal();
+        this.mfaPorCorreo = propiedades.mfa().porCorreo();
         this.hashRelleno = codificador.encode("relleno-para-tiempo-constante");
     }
 
@@ -67,12 +69,12 @@ public class AutenticacionServicio {
         String codigo = codigos.generar();
         almacen.guardar(usuario.getId(), codigos.hash(usuario.getId(), codigo), vigenciaMfa);
         try {
-            envio.enviarCodigo(usuario.getTelefono(), codigo);
+            envio.enviarCodigo(destino(usuario, mfaPorCorreo), codigo);
         } catch (EnvioMfaException e) {
             almacen.eliminar(usuario.getId());
             throw e;
         }
-        return new DesafioMfa(canalMfa, enmascararTelefono(usuario.getTelefono()), vigenciaMfa.toSeconds());
+        return new DesafioMfa(canalMfa, enmascararDestino(usuario, mfaPorCorreo), vigenciaMfa.toSeconds());
     }
 
     /**
@@ -97,6 +99,24 @@ public class AutenticacionServicio {
         }
         almacen.eliminar(usuario.getId());
         return emisor.emitir(usuario);
+    }
+
+    /** A dónde va el código: el correo del usuario o su teléfono, según el canal. */
+    static String destino(Usuario usuario, boolean porCorreo) {
+        return porCorreo ? usuario.getCorreo() : usuario.getTelefono();
+    }
+
+    static String enmascararDestino(Usuario usuario, boolean porCorreo) {
+        return porCorreo ? enmascararCorreo(usuario.getCorreo()) : enmascararTelefono(usuario.getTelefono());
+    }
+
+    /** ana.perez@ejemplo.com → an***@ejemplo.com. */
+    static String enmascararCorreo(String correo) {
+        int arroba = correo.indexOf('@');
+        if (arroba < 1) {
+            return "***";
+        }
+        return correo.substring(0, Math.min(2, arroba)) + "***" + correo.substring(arroba);
     }
 
     /** +573001234567 → +57******4567. */

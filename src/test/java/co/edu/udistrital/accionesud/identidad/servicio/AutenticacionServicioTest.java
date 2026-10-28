@@ -83,6 +83,19 @@ class AutenticacionServicioTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")
+    void porCorreoEnviaElCodigoALaDireccionDelUsuario() {
+        AutenticacionServicio porCorreo = new AutenticacionServicio(
+            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, emisor,
+            Fixtures.propiedades("pimienta", "correo"));
+
+        DesafioMfa desafio = porCorreo.iniciarSesion("ana@ejemplo.com", "Secreta123");
+
+        assertThat(desafio).isEqualTo(new DesafioMfa("correo", "an***@ejemplo.com", 300));
+        verify(envio).enviarCodigo(eq("ana@ejemplo.com"), anyString());
+    }
+
+    @Test
     void contrasenaIncorrectaNoEnviaCodigo() {
         assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Otra12345"))
             .isInstanceOf(CredencialesInvalidasException.class);
@@ -184,5 +197,12 @@ class AutenticacionServicioTest {
     void enmascaraElTelefono() {
         assertThat(AutenticacionServicio.enmascararTelefono("+573001234567")).isEqualTo("+57******4567");
         assertThat(AutenticacionServicio.enmascararTelefono("+1234")).isEqualTo("***");
+    }
+
+    @Test
+    void enmascaraElCorreo() {
+        assertThat(AutenticacionServicio.enmascararCorreo("ana.perez@ejemplo.com")).isEqualTo("an***@ejemplo.com");
+        assertThat(AutenticacionServicio.enmascararCorreo("a@ejemplo.com")).isEqualTo("a***@ejemplo.com");
+        assertThat(AutenticacionServicio.enmascararCorreo("sin-arroba")).isEqualTo("***");
     }
 }

@@ -106,7 +106,7 @@ En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf
 | `MS01_JWT_EMISOR`, `MS01_JWT_DURACION` | `acciones-ud-ms01`, `15m` | Claim `iss` y vigencia del access token. |
 | `MS01_MFA_PIMIENTA` | `SECRET_APP` | Secreto del HMAC del código. Por defecto es `SECRET_APP`, el secreto común (Infisical `/compartidos`); si ninguno está, aleatoria por arranque. |
 | `MS01_MFA_VIGENCIA`, `MS01_MFA_INTENTOS_MAXIMOS` | `5m`, `5` | Vigencia del código e intentos antes de invalidarlo. |
-| `MS01_MFA_CANAL` | `sms` | Canal de ms08 para el código: `sms` o `whatsapp`. En producción `whatsapp` mientras Twilio esté en sandbox (Infisical `/ms01`). |
+| `MS01_MFA_CANAL` | `correo` | Canal de ms08 para el código: `correo` (a la dirección del usuario), `sms` o `whatsapp` (a su teléfono). `correo` mientras Twilio esté en Trial: SMS no envía texto propio y el sandbox de WhatsApp exige que el usuario escriba antes. |
 
 ### Calidad
 

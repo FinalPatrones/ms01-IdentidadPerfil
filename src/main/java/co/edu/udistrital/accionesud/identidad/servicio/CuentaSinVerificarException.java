@@ -6,6 +6,6 @@ public class CuentaSinVerificarException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     public CuentaSinVerificarException() {
-        super("Verifique su teléfono con el código que le enviamos antes de iniciar sesión");
+        super("Verifique su cuenta con el código que le enviamos antes de iniciar sesión");
     }
 }

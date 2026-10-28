@@ -66,16 +66,17 @@ public class AuthControlador {
     }
 
     /**
-     * 201: la cuenta queda PENDIENTE_VERIFICACION y el código va al teléfono.
+     * 201: la cuenta queda PENDIENTE_VERIFICACION y el código va al correo o al teléfono (MS01_MFA_CANAL).
      * La IP de la firma del acuerdo es la de {@code X-Real-IP}, que fija inf01;
      * ms01 solo es alcanzable por la red backend, así que la cabecera es confiable.
      */
     @Operation(tags = OpenApiConfig.TAG_REGISTRO, summary = "Registrar un inversionista",
         description = "Crea la cuenta PENDIENTE_VERIFICACION con los datos que exige el bróker y envía el código "
-            + "al teléfono. Si ms08 falla, igual responde 201 con verificacion.enviado=false.",
+            + "al correo (o al teléfono, según MS01_MFA_CANAL). Si ms08 falla, igual responde 201 con "
+            + "verificacion.enviado=false.",
         requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(
             examples = @ExampleObject(name = "Inversionista colombiano (datos ficticios)", value = EJEMPLO_REGISTRO))))
-    @ApiResponse(responseCode = "201", description = "Cuenta creada; falta verificar el teléfono")
+    @ApiResponse(responseCode = "201", description = "Cuenta creada; falta verificar el correo o el teléfono")
     @ApiResponse(responseCode = "400", description = "Datos inválidos: `errores` por campo (incluye menor de edad)")
     @ApiResponse(responseCode = "409", description = "Correo o documento ya registrado")
     @PostMapping("/registro")
@@ -90,7 +91,7 @@ public class AuthControlador {
     }
 
     /** 200: la cuenta pasa a ACTIVO y se publica {@code UsuarioRegistrado}. */
-    @Operation(tags = OpenApiConfig.TAG_REGISTRO, summary = "Verificar el teléfono",
+    @Operation(tags = OpenApiConfig.TAG_REGISTRO, summary = "Verificar el correo o el teléfono",
         description = "Valida el código, pasa la cuenta a ACTIVO y publica UsuarioRegistrado (outbox).")
     @ApiResponse(responseCode = "200", description = "Cuenta activa")
     @ApiResponse(responseCode = "401", description = "Código incorrecto (`intentosRestantes`), vencido o ya usado")
@@ -117,7 +118,7 @@ public class AuthControlador {
         description = "Valida la contraseña y envía el código MFA. Aún no entrega token.")
     @ApiResponse(responseCode = "202", description = "Código enviado")
     @ApiResponse(responseCode = "401", description = "Correo o contraseña incorrectos (mismo mensaje en ambos casos)")
-    @ApiResponse(responseCode = "403", description = "Teléfono sin verificar")
+    @ApiResponse(responseCode = "403", description = "Cuenta sin verificar")
     @ApiResponse(responseCode = "503", description = "ms08 no pudo enviar el código")
     @PostMapping("/login")
     @ResponseStatus(HttpStatus.ACCEPTED)

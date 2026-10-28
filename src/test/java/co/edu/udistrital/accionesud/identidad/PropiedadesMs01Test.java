@@ -13,9 +13,17 @@ class PropiedadesMs01Test {
     }
 
     @Test
-    void elCanalPorDefectoEsSms() {
-        assertThat(mfa(null).canal()).isEqualTo("sms");
-        assertThat(mfa(" ").canal()).isEqualTo("sms");
+    void elCanalPorDefectoEsCorreo() {
+        assertThat(mfa(null).canal()).isEqualTo("correo");
+        assertThat(mfa(" ").canal()).isEqualTo("correo");
+        assertThat(mfa(null).porCorreo()).isTrue();
+    }
+
+    @Test
+    void soloElCorreoVaALaDireccionDelUsuario() {
+        assertThat(mfa("sms").porCorreo()).isFalse();
+        assertThat(mfa("whatsapp").porCorreo()).isFalse();
+        assertThat(mfa(" Correo ").porCorreo()).isTrue();
     }
 
     @Test

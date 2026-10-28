@@ -9,7 +9,7 @@ import org.springframework.web.client.RestClientException;
 
 /**
  * {@link EnvioMfa} por el endpoint síncrono {@code POST /interno/envios/mfa} de ms08,
- * por el canal de {@code MS01_MFA_CANAL} (WhatsApp mientras Twilio esté en sandbox).
+ * por el canal de {@code MS01_MFA_CANAL} (correo mientras Twilio esté en Trial).
  */
 @Component
 public class Ms08EnvioMfa implements EnvioMfa {
@@ -29,12 +29,12 @@ public class Ms08EnvioMfa implements EnvioMfa {
     }
 
     @Override
-    public void enviarCodigo(String telefono, String codigo) {
+    public void enviarCodigo(String destino, String codigo) {
         try {
             cliente.post()
                 .uri("/interno/envios/mfa")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new SolicitudEnvioMfa(telefono, codigo, canal))
+                .body(new SolicitudEnvioMfa(destino, codigo, canal))
                 .retrieve()
                 .toBodilessEntity();
         } catch (RestClientException e) {

@@ -80,6 +80,18 @@ class VerificacionContactoServicioTest {
     }
 
     @Test
+    void porCorreoVerificaLaDireccionDelUsuario() {
+        VerificacionContactoServicio porCorreo = new VerificacionContactoServicio(usuarios, outbox,
+            new FabricaEventos(json), codigos, almacen, envio, Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC),
+            Fixtures.propiedades("pimienta", "correo"), Fixtures.propiedadesRegistro());
+
+        Verificacion verificacion = porCorreo.iniciar(ana);
+
+        assertThat(verificacion).isEqualTo(new Verificacion("correo", "an***@ejemplo.com", 300, true));
+        verify(envio).enviarCodigo(eq(ana.getCorreo()), anyString());
+    }
+
+    @Test
     void siMs08FallaAlRegistrarLaCuentaQuedaYSeInformaNoEnviado() {
         doThrow(new EnvioMfaException("caído", null)).when(envio).enviarCodigo(anyString(), anyString());
 

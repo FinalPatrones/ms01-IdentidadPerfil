@@ -146,14 +146,15 @@
               "});",
               "pm.test('envió el código de verificación', () => {",
               "  pm.expect(cuerpo.verificacion.enviado).to.eql(true);",
-              "  pm.expect(cuerpo.verificacion.destino.slice(-4)).to.eql(pm.variables.get('telefono').slice(-4));",
+              "  pm.expect(cuerpo.verificacion.destino).to.include('*');",
               "});",
               "pm.test('no devuelve contraseña, hash ni datos del bróker', () => {",
               "  pm.expect(pm.response.text()).to.not.include(pm.variables.get('contrasena'));",
               "  ['identificacion', 'direccion', 'declaraciones', 'numeroDocumento'].forEach((k) => pm.expect(pm.response.text()).to.not.include(`\"${k}\"`));",
               "  pm.expect(cuerpo).to.not.have.property('hashContrasena');",
               "});",
-              "pm.collectionVariables.set('usuarioId', cuerpo.id);"
+              "pm.collectionVariables.set('usuarioId', cuerpo.id);",
+              "pm.collectionVariables.set('canal', pm.response.json().verificacion.canal);"
             ]
           }
         }
@@ -362,7 +363,9 @@
           "script": {
             "exec": [
               "// El \"+\" sin codificar llega como espacio en la query.",
-              "pm.variables.set('telefonoQuery', encodeURIComponent(pm.variables.get('telefono')));"
+              "// El código va al correo (MS01_MFA_CANAL=correo, por defecto) o al teléfono.",
+              "const contacto = pm.collectionVariables.get('canal') === 'correo' ? pm.collectionVariables.get('correo') : pm.variables.get('telefono');",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(contacto));"
             ]
           }
         },
@@ -627,13 +630,13 @@
               "const cuerpo = pm.response.json();",
               "pm.test('202 con el desafío MFA', () => {",
               "  pm.response.to.have.status(202);",
-              "  pm.expect(['sms', 'whatsapp']).to.include(cuerpo.canal);",
+              "  pm.expect(['sms', 'whatsapp', 'correo']).to.include(cuerpo.canal);",
               "  pm.expect(cuerpo.expiraEn).to.be.above(0);",
               "});",
               "pm.test('destino enmascarado', () => {",
-              "  const tel = pm.variables.get('telefono');",
+              "  const tel = cuerpo.canal === 'correo' ? pm.collectionVariables.get('correo') : pm.variables.get('telefono');",
               "  pm.expect(cuerpo.destino).to.not.eql(tel);",
-              "  pm.expect(cuerpo.destino.slice(-4)).to.eql(tel.slice(-4));",
+              "  pm.expect(cuerpo.destino).to.include('*');",
               "});"
             ]
           }
@@ -669,7 +672,9 @@
           "script": {
             "exec": [
               "// El \"+\" sin codificar llega como espacio en la query.",
-              "pm.variables.set('telefonoQuery', encodeURIComponent(pm.variables.get('telefono')));"
+              "// El código va al correo (MS01_MFA_CANAL=correo, por defecto) o al teléfono.",
+              "const contacto = pm.collectionVariables.get('canal') === 'correo' ? pm.collectionVariables.get('correo') : pm.variables.get('telefono');",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(contacto));"
             ]
           }
         },

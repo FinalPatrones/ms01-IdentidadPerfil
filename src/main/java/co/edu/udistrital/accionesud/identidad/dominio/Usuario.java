@@ -60,7 +60,7 @@ public class Usuario {
     protected Usuario() {
     }
 
-    /** Crea un inversionista pendiente de verificar el teléfono; el correo se guarda en minúsculas. */
+    /** Crea un inversionista pendiente de verificar su contacto; el correo se guarda en minúsculas. */
     public static Usuario nuevoInversionista(
             String correo, String nombre, String apellido, String telefono, String hashContrasena, Instant ahora) {
         Usuario usuario = new Usuario();

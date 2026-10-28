@@ -18,17 +18,22 @@ public record PropiedadesMs01(Jwt jwt, Mfa mfa, Ms08 ms08) {
 
     /**
      * Código MFA: vigencia, intentos por código, pimienta del HMAC y canal de
-     * envío en ms08 ({@code sms} o {@code whatsapp}).
+     * envío en ms08 ({@code sms}, {@code whatsapp} o {@code correo}).
      */
     public record Mfa(Duration vigencia, int intentosMaximos, String pimienta, String canal) {
 
-        public static final Set<String> CANALES = Set.of("sms", "whatsapp");
+        public static final Set<String> CANALES = Set.of("sms", "whatsapp", "correo");
 
         public Mfa {
-            canal = canal == null || canal.isBlank() ? "sms" : canal.trim().toLowerCase(Locale.ROOT);
+            canal = canal == null || canal.isBlank() ? "correo" : canal.trim().toLowerCase(Locale.ROOT);
             if (!CANALES.contains(canal)) {
-                throw new IllegalArgumentException("MS01_MFA_CANAL debe ser sms o whatsapp, no " + canal);
+                throw new IllegalArgumentException("MS01_MFA_CANAL debe ser sms, whatsapp o correo, no " + canal);
             }
+        }
+
+        /** El correo va a la dirección del usuario; SMS y WhatsApp, a su teléfono. */
+        public boolean porCorreo() {
+            return "correo".equals(canal);
         }
     }
 

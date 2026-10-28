@@ -5,9 +5,9 @@ package co.edu.udistrital.accionesud.identidad.mfa;
 public interface EnvioMfa {
 
     /**
-     * Envía el código al teléfono.
+     * Envía el código al destino: teléfono E.164 en SMS y WhatsApp, correo en {@code correo}.
      *
      * @throws EnvioMfaException si el envío no fue aceptado
      */
-    void enviarCodigo(String telefono, String codigo);
+    void enviarCodigo(String destino, String codigo);
 }

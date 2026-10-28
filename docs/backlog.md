@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 27-oct · Código de verificación y MFA **por correo** (`MS01_MFA_CANAL=correo`, ahora el valor por defecto): va a la dirección del usuario por ms08 → Resend. SMS y WhatsApp siguen disponibles y van al teléfono.
 - [x] 27-oct · Documentación OpenAPI con springdoc 3.1.1: `/docs/openapi.json` y Swagger UI en `/docs/`; publicada por inf01 como `/ms01/docs/` solo por la IP (convención §10).
 - [x] 27-oct · Registro con los datos que exige el bróker (V2, 3FN), perfil con nivel e intereses, firma del acuerdo con IP de `X-Real-IP`, documento único — S3-05, S3-04 (intereses).
 - [x] 27-oct · Verificación del teléfono antes de activar la cuenta (`/auth/registro/verificar`, `/auth/registro/reenviar` con límite `mfa:envios:{userId}`); login bloqueado para cuentas pendientes — HU-06 CA2.
@@ -23,7 +24,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [ ] Corrección de datos del bróker tras un rechazo y evento `DatosIdentificacionActualizados` (HU-08 CA3; aprobado dejarlo para después).
 - [ ] Enrutar el outbox por vhost (`/soporte` para `PreferenciasActualizadas`).
 - [ ] Cifrado en reposo del número de documento (`pgcrypto` o llave en Infisical `/ms01`).
-- [ ] Volver a `MS01_MFA_CANAL=sms` cuando la cuenta de Twilio deje de ser Trial y tenga número.
+- [ ] Si el cliente exige SMS: `MS01_MFA_CANAL=sms` cuando la cuenta de Twilio deje de ser Trial y tenga número (PV-05). Con el correo, el teléfono queda registrado pero sin verificar.
 
 - [ ] Generar la llave RSA y guardarla en Infisical (`/ms01`, Production) como `MS01_JWT_LLAVE_PRIVADA`. Sin ella cada reinicio invalida los tokens. (La pimienta MFA ya sale de `SECRET_APP`.)
 - [ ] `GET/PUT /usuarios/me/intereses` (S3-04, HU-09); el registro ya los guarda.
