@@ -146,7 +146,7 @@ class VerificacionContactoServicioTest {
 
         assertThatThrownBy(() -> servicio.verificar("ana@ejemplo.com", "000000"))
             .isInstanceOfSatisfying(CodigoMfaInvalidoException.class,
-                e -> assertThat(e.getIntentosRestantes()).isEqualTo(4));
+                e -> assertThat(e.getIntentosRestantes()).isEqualTo(2));
         assertThat(ana.pendienteDeVerificacion()).isTrue();
         verify(outbox, never()).save(any());
     }
@@ -154,7 +154,7 @@ class VerificacionContactoServicioTest {
     @Test
     void alAgotarLosIntentosSeInvalidaElCodigo() {
         when(almacen.obtener(ana.getId())).thenReturn(Optional.of(codigos.hash(ana.getId(), "654321")));
-        when(almacen.registrarIntentoFallido(ana.getId())).thenReturn(5L);
+        when(almacen.registrarIntentoFallido(ana.getId())).thenReturn(3L);
 
         assertThatThrownBy(() -> servicio.verificar("ana@ejemplo.com", "000000"))
             .isInstanceOf(IntentosMfaAgotadosException.class);

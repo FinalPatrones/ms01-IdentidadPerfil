@@ -144,7 +144,7 @@ class AutenticacionServicioTest {
 
         assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "000000"))
             .isInstanceOfSatisfying(CodigoMfaInvalidoException.class,
-                e -> assertThat(e.getIntentosRestantes()).isEqualTo(3));
+                e -> assertThat(e.getIntentosRestantes()).isEqualTo(1));
         verify(almacen, never()).eliminar(ana.getId());
         verify(emisor, never()).emitir(any());
     }
@@ -152,7 +152,7 @@ class AutenticacionServicioTest {
     @Test
     void alAgotarLosIntentosSeInvalidaElCodigo() {
         when(almacen.obtener(ana.getId())).thenReturn(Optional.of(codigos.hash(ana.getId(), "654321")));
-        when(almacen.registrarIntentoFallido(ana.getId())).thenReturn(5L);
+        when(almacen.registrarIntentoFallido(ana.getId())).thenReturn(3L);
 
         assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "000000"))
             .isInstanceOf(IntentosMfaAgotadosException.class);

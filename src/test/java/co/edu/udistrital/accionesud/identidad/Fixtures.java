@@ -39,7 +39,7 @@ public final class Fixtures {
     public static PropiedadesMs01 propiedades(String pimienta, String canal) {
         return new PropiedadesMs01(
             new PropiedadesMs01.Jwt("acciones-ud-ms01", Duration.ofMinutes(15), ""),
-            new PropiedadesMs01.Mfa(Duration.ofMinutes(5), 5, pimienta, canal),
+            new PropiedadesMs01.Mfa(Duration.ofMinutes(5), 3, pimienta, canal),
             new PropiedadesMs01.Ms08("http://localhost:3000", Duration.ofSeconds(2)));
     }
 
