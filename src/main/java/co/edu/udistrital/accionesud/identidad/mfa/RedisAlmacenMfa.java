@@ -7,7 +7,10 @@ import java.util.UUID;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-/** {@link AlmacenMfa} sobre db05: {@code mfa:{userId}} y {@code mfa:intentos:{userId}}, ambos con TTL. */
+/**
+ * {@link AlmacenMfa} sobre db05: {@code mfa:{userId}}, {@code mfa:intentos:{userId}}
+ * y {@code mfa:envios:{userId}}, todos con TTL.
+ */
 @Component
 public class RedisAlmacenMfa implements AlmacenMfa {
 
@@ -23,6 +26,10 @@ public class RedisAlmacenMfa implements AlmacenMfa {
 
     static String llaveIntentos(UUID usuarioId) {
         return "mfa:intentos:" + usuarioId;
+    }
+
+    static String llaveEnvios(UUID usuarioId) {
+        return "mfa:envios:" + usuarioId;
     }
 
     @Override
@@ -51,5 +58,15 @@ public class RedisAlmacenMfa implements AlmacenMfa {
     @Override
     public void eliminar(UUID usuarioId) {
         redis.delete(List.of(llaveCodigo(usuarioId), llaveIntentos(usuarioId)));
+    }
+
+    @Override
+    public long registrarEnvio(UUID usuarioId, Duration ventana) {
+        String llave = llaveEnvios(usuarioId);
+        Long envios = redis.opsForValue().increment(llave);
+        if (envios != null && envios == 1) {
+            redis.expire(llave, ventana);
+        }
+        return envios == null ? 0 : envios;
     }
 }

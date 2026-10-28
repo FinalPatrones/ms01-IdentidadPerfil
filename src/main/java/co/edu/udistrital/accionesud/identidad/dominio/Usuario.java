@@ -60,7 +60,7 @@ public class Usuario {
     protected Usuario() {
     }
 
-    /** Crea un inversionista activo; el correo se guarda en minúsculas. */
+    /** Crea un inversionista pendiente de verificar el teléfono; el correo se guarda en minúsculas. */
     public static Usuario nuevoInversionista(
             String correo, String nombre, String apellido, String telefono, String hashContrasena, Instant ahora) {
         Usuario usuario = new Usuario();
@@ -70,11 +70,24 @@ public class Usuario {
         usuario.apellido = apellido.trim();
         usuario.telefono = telefono;
         usuario.hashContrasena = hashContrasena;
-        usuario.estado = EstadoUsuario.ACTIVO;
+        usuario.estado = EstadoUsuario.PENDIENTE_VERIFICACION;
         usuario.roles = EnumSet.of(Rol.INVERSIONISTA);
         usuario.creadoEn = ahora;
         usuario.actualizadoEn = ahora;
         return usuario;
+    }
+
+    /** Pasa a ACTIVO al validar el código de verificación. */
+    public void activar(Instant ahora) {
+        if (estado != EstadoUsuario.PENDIENTE_VERIFICACION) {
+            throw new IllegalStateException("Solo se activa una cuenta pendiente de verificación");
+        }
+        estado = EstadoUsuario.ACTIVO;
+        actualizadoEn = ahora;
+    }
+
+    public boolean pendienteDeVerificacion() {
+        return estado == EstadoUsuario.PENDIENTE_VERIFICACION;
     }
 
     public static String normalizarCorreo(String correo) {

@@ -1,89 +1,120 @@
 package co.edu.udistrital.accionesud.identidad.servicio;
 
-import co.edu.udistrital.accionesud.identidad.dominio.EventoOutbox;
-import co.edu.udistrital.accionesud.identidad.dominio.Rol;
+import co.edu.udistrital.accionesud.identidad.PropiedadesRegistro;
+import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Declaraciones;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Direccion;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Identificacion;
+import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
+import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
+import co.edu.udistrital.accionesud.identidad.dominio.Perfil;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.repositorio.OutboxRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.AceptacionAcuerdoRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.DatosBrokerRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.PerfilRepositorio;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.LinkedHashMap;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
-/** Registro de inversionistas (S3-05 · RF-01 · CU-08). */
+/**
+ * Registro de inversionistas (S3-05 · RF-01 · CU-08 · HU-06). Guarda en una sola
+ * transacción el usuario, los datos que exige el bróker, el perfil con sus
+ * intereses y la firma del acuerdo de cliente. La cuenta queda
+ * PENDIENTE_VERIFICACION: {@code UsuarioRegistrado} sale cuando se valida el
+ * teléfono ({@link VerificacionContactoServicio}).
+ */
 @Service
 public class RegistroServicio {
 
-    public static final String EVENTO_USUARIO_REGISTRADO = "UsuarioRegistrado";
+    private static final String UX_DOCUMENTO = "ux_identificacion_documento";
 
     private final UsuarioRepositorio usuarios;
-    private final OutboxRepositorio outbox;
+    private final DatosBrokerRepositorio datosBroker;
+    private final PerfilRepositorio perfiles;
+    private final AceptacionAcuerdoRepositorio aceptaciones;
     private final PasswordEncoder codificador;
-    private final JsonMapper json;
+    private final PropiedadesRegistro propiedades;
     private final Clock reloj;
 
     public RegistroServicio(
-            UsuarioRepositorio usuarios, OutboxRepositorio outbox, PasswordEncoder codificador,
-            JsonMapper json, Clock reloj) {
+            UsuarioRepositorio usuarios, DatosBrokerRepositorio datosBroker, PerfilRepositorio perfiles,
+            AceptacionAcuerdoRepositorio aceptaciones, PasswordEncoder codificador, PropiedadesRegistro propiedades,
+            Clock reloj) {
         this.usuarios = usuarios;
-        this.outbox = outbox;
+        this.datosBroker = datosBroker;
+        this.perfiles = perfiles;
+        this.aceptaciones = aceptaciones;
         this.codificador = codificador;
-        this.json = json;
+        this.propiedades = propiedades;
         this.reloj = reloj;
     }
 
     /**
-     * Crea el usuario y deja {@code UsuarioRegistrado} en el outbox en la misma
-     * transacción; ms05 lo consume para abrir la cuenta en Alpaca.
+     * Crea el usuario sin verificar con todos sus datos.
+     *
+     * @param ip IP del cliente según inf01 ({@code X-Real-IP}); queda en la firma del acuerdo
      */
     @Transactional
-    public Usuario registrar(SolicitudRegistro solicitud) {
+    public Usuario registrar(SolicitudRegistro solicitud, String ip) {
+        Instant ahora = reloj.instant();
+        validarEdad(solicitud.identificacion().fechaNacimiento(), LocalDate.ofInstant(ahora, ZoneOffset.UTC));
         if (usuarios.existsByCorreo(Usuario.normalizarCorreo(solicitud.correo()))) {
             throw new CorreoYaRegistradoException();
         }
-        Instant ahora = reloj.instant();
+        Identificacion identificacion = solicitud.identificacion();
+        if (datosBroker.existsByTipoDocumentoAndNumeroDocumento(
+                identificacion.tipoDocumento(), identificacion.numeroDocumento().trim())) {
+            throw new DocumentoYaRegistradoException();
+        }
+
         Usuario usuario = Usuario.nuevoInversionista(
             solicitud.correo(), solicitud.nombre(), solicitud.apellido(), solicitud.telefono(),
             codificador.encode(solicitud.contrasena()), ahora);
         try {
             usuarios.saveAndFlush(usuario);
+            datosBroker.saveAndFlush(new DatosBroker(
+                usuario.getId(), identificacion, solicitud.direccion(), solicitud.declaraciones(),
+                solicitud.origenFondos()));
         } catch (DataIntegrityViolationException e) {
-            // Dos registros simultáneos con el mismo correo: gana el índice único.
+            // Dos registros simultáneos con el mismo correo o documento: gana el índice único.
+            if (String.valueOf(e.getMessage()).contains(UX_DOCUMENTO)) {
+                throw new DocumentoYaRegistradoException(e);
+            }
             throw new CorreoYaRegistradoException(e);
         }
-        outbox.save(eventoRegistrado(usuario, ahora));
+        perfiles.save(new Perfil(
+            usuario.getId(), solicitud.nivel(), solicitud.interesesMercado(), solicitud.interesesSector(), ahora));
+        aceptaciones.save(new AceptacionAcuerdo(
+            usuario.getId(), AceptacionAcuerdo.CLIENTE_ALPACA, propiedades.versionAcuerdoCliente(), ahora, ip));
         return usuario;
     }
 
-    private EventoOutbox eventoRegistrado(Usuario usuario, Instant ahora) {
-        UUID idEvento = UUID.randomUUID();
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("eventId", idEvento.toString());
-        payload.put("tipo", EVENTO_USUARIO_REGISTRADO);
-        payload.put("ocurridoEn", ahora.toString());
-        payload.put("usuarioId", usuario.getId().toString());
-        payload.put("correo", usuario.getCorreo());
-        payload.put("nombre", usuario.getNombre());
-        payload.put("apellido", usuario.getApellido());
-        payload.put("telefono", usuario.getTelefono());
-        payload.put("roles", usuario.getRoles().stream().map(Rol::name).sorted().toList());
-        return new EventoOutbox(
-            idEvento, "Usuario", usuario.getId(), EVENTO_USUARIO_REGISTRADO, json.writeValueAsString(payload), ahora);
+    private void validarEdad(LocalDate nacimiento, LocalDate hoy) {
+        if (nacimiento.plusYears(propiedades.edadMinima()).isAfter(hoy)) {
+            throw new DatosRegistroInvalidosException(Map.of(
+                "identificacion.fechaNacimiento", "debe ser mayor de " + propiedades.edadMinima() + " años"));
+        }
     }
 
-    /** Datos de entrada ya validados por la capa web. */
+    /** Datos de entrada ya validados por la capa web; el acuerdo ya se aceptó. */
     public record SolicitudRegistro(
-            String nombre, String apellido, String correo, String telefono, String contrasena) {
+            String nombre, String apellido, String correo, String telefono, String contrasena,
+            Identificacion identificacion, Direccion direccion, Declaraciones declaraciones,
+            Set<OrigenFondos> origenFondos, NivelExperiencia nivel, Set<String> interesesMercado,
+            Set<String> interesesSector) {
 
         @Override
         public String toString() {
-            // Nunca imprimir la contraseña.
+            // Nunca imprimir la contraseña, el documento ni la dirección.
             return "SolicitudRegistro[correo=" + correo + "]";
         }
     }

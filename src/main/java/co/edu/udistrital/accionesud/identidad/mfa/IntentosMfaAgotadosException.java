@@ -8,4 +8,8 @@ public class IntentosMfaAgotadosException extends RuntimeException {
     public IntentosMfaAgotadosException() {
         super("Se agotaron los intentos; inicie sesión de nuevo");
     }
+
+    public IntentosMfaAgotadosException(String mensaje) {
+        super(mensaje);
+    }
 }

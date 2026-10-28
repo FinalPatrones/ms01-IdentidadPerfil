@@ -8,4 +8,8 @@ public class CodigoMfaVencidoException extends RuntimeException {
     public CodigoMfaVencidoException() {
         super("El código venció o no existe; inicie sesión de nuevo");
     }
+
+    public CodigoMfaVencidoException(String mensaje) {
+        super(mensaje);
+    }
 }

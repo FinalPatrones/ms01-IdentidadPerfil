@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "ms01 Identidad y Perfil — integración",
-    "description": "Pruebas de integración del primer bloque de autenticación: registro, login con MFA (código enviado por ms08), emisión y verificación del JWT. Requiere ms01 con db01 (PostgreSQL) y db05 (Redis), y ms08 en modo simulado con ENVIOS_PRUEBA_HABILITADOS=true para leer el código del buzón.",
+    "description": "Pruebas de integración de ms01: registro con datos del bróker y verificación del teléfono, datos internos para ms05, login con MFA (código enviado por ms08), emisión y verificación del JWT. Requiere ms01 con db01 (PostgreSQL) y db05 (Redis), y ms08 en modo simulado con ENVIOS_PRUEBA_HABILITADOS=true para leer el código del buzón.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -54,6 +54,55 @@
       ]
     },
     {
+      "name": "Documentación OpenAPI",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/docs/openapi.json",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const d = pm.response.json();",
+              "pm.test('200 sin token con la especificación OpenAPI', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(d.openapi).to.match(/^3\\./);",
+              "  pm.expect(d.info.title).to.include('ms01');",
+              "});",
+              "pm.test('documenta los endpoints del registro, el login y el interno', () => {",
+              "  ['/auth/registro', '/auth/registro/verificar', '/auth/registro/reenviar', '/auth/login',",
+              "   '/auth/mfa/verificar', '/interno/usuarios/{id}/datos-broker'].forEach((r) => pm.expect(d.paths).to.have.property(r));",
+              "  pm.expect(d.components.securitySchemes.jwt.scheme).to.eql('bearer');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Swagger UI",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/docs/swagger-ui/index.html",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con la interfaz', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.text()).to.include('swagger-ui');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Registro",
       "request": {
         "method": "POST",
@@ -62,11 +111,15 @@
           {
             "key": "Content-Type",
             "value": "application/json"
+          },
+          {
+            "key": "X-Real-IP",
+            "value": "190.85.10.20"
           }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correo}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correo}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\",\n  \"identificacion\": {\n    \"tipoDocumento\": \"CC\",\n    \"numeroDocumento\": \"{{documento}}\",\n    \"fechaNacimiento\": \"1998-04-12\",\n    \"paisCiudadania\": \"COL\",\n    \"paisNacimiento\": \"COL\",\n    \"paisResidenciaFiscal\": \"COL\"\n  },\n  \"direccion\": {\n    \"linea\": \"Calle 40 # 8-50\",\n    \"ciudad\": \"Bogotá\",\n    \"departamento\": \"Cundinamarca\",\n    \"codigoPostal\": \"110231\",\n    \"pais\": \"COL\"\n  },\n  \"origenFondos\": [\n    \"EMPLEO\",\n    \"AHORROS\"\n  ],\n  \"declaraciones\": {\n    \"personaControl\": false,\n    \"afiliadoBolsaFinra\": false,\n    \"politicamenteExpuesto\": false,\n    \"familiarExpuesto\": false\n  },\n  \"perfil\": {\n    \"nivelExperiencia\": \"PRINCIPIANTE\",\n    \"interesesMercado\": [\n      \"NASDAQ\"\n    ],\n    \"interesesSector\": [\n      \"TECNOLOGIA\"\n    ]\n  },\n  \"aceptaAcuerdoCliente\": true\n}"
         }
       },
       "event": [
@@ -74,8 +127,9 @@
           "listen": "prerequest",
           "script": {
             "exec": [
-              "// Correo único por ejecución para poder repetir la colección.",
-              "pm.collectionVariables.set('correo', `ana+${Date.now()}@ejemplo.com`);"
+              "// Correo y documento únicos por ejecución para poder repetir la colección.",
+              "pm.collectionVariables.set('correo', `ana+${Date.now()}@ejemplo.com`);",
+              "pm.collectionVariables.set('documento', String(Math.floor(1e9 + Math.random() * 9e9)));"
             ]
           }
         },
@@ -84,14 +138,19 @@
           "script": {
             "exec": [
               "const cuerpo = pm.response.json();",
-              "pm.test('201 inversionista activo', () => {",
+              "pm.test('201 inversionista pendiente de verificar', () => {",
               "  pm.response.to.have.status(201);",
               "  pm.expect(cuerpo.roles).to.eql(['INVERSIONISTA']);",
-              "  pm.expect(cuerpo.estado).to.eql('ACTIVO');",
+              "  pm.expect(cuerpo.estado).to.eql('PENDIENTE_VERIFICACION');",
               "  pm.expect(cuerpo.correo).to.eql(pm.collectionVariables.get('correo'));",
               "});",
-              "pm.test('no devuelve contraseña ni hash', () => {",
+              "pm.test('envió el código de verificación', () => {",
+              "  pm.expect(cuerpo.verificacion.enviado).to.eql(true);",
+              "  pm.expect(cuerpo.verificacion.destino.slice(-4)).to.eql(pm.variables.get('telefono').slice(-4));",
+              "});",
+              "pm.test('no devuelve contraseña, hash ni datos del bróker', () => {",
               "  pm.expect(pm.response.text()).to.not.include(pm.variables.get('contrasena'));",
+              "  ['identificacion', 'direccion', 'declaraciones', 'numeroDocumento'].forEach((k) => pm.expect(pm.response.text()).to.not.include(`\"${k}\"`));",
               "  pm.expect(cuerpo).to.not.have.property('hashContrasena');",
               "});",
               "pm.collectionVariables.set('usuarioId', cuerpo.id);"
@@ -113,7 +172,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correoMayusculas}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correoMayusculas}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\",\n  \"identificacion\": {\n    \"tipoDocumento\": \"CC\",\n    \"numeroDocumento\": \"{{documentoOtro}}\",\n    \"fechaNacimiento\": \"1998-04-12\",\n    \"paisCiudadania\": \"COL\",\n    \"paisNacimiento\": \"COL\",\n    \"paisResidenciaFiscal\": \"COL\"\n  },\n  \"direccion\": {\n    \"linea\": \"Calle 40 # 8-50\",\n    \"ciudad\": \"Bogotá\",\n    \"departamento\": \"Cundinamarca\",\n    \"codigoPostal\": \"110231\",\n    \"pais\": \"COL\"\n  },\n  \"origenFondos\": [\n    \"EMPLEO\",\n    \"AHORROS\"\n  ],\n  \"declaraciones\": {\n    \"personaControl\": false,\n    \"afiliadoBolsaFinra\": false,\n    \"politicamenteExpuesto\": false,\n    \"familiarExpuesto\": false\n  },\n  \"perfil\": {\n    \"nivelExperiencia\": \"PRINCIPIANTE\",\n    \"interesesMercado\": [\n      \"NASDAQ\"\n    ],\n    \"interesesSector\": [\n      \"TECNOLOGIA\"\n    ]\n  },\n  \"aceptaAcuerdoCliente\": true\n}"
         }
       },
       "event": [
@@ -121,7 +180,8 @@
           "listen": "prerequest",
           "script": {
             "exec": [
-              "pm.collectionVariables.set('correoMayusculas', pm.collectionVariables.get('correo').toUpperCase());"
+              "pm.collectionVariables.set('correoMayusculas', pm.collectionVariables.get('correo').toUpperCase());",
+              "pm.collectionVariables.set('documentoOtro', String(Math.floor(1e9 + Math.random() * 9e9)));"
             ]
           }
         },
@@ -159,8 +219,325 @@
               "pm.test('400 con el detalle por campo', () => {",
               "  pm.response.to.have.status(400);",
               "  const errores = pm.response.json().errores;",
-              "  pm.expect(errores).to.have.all.keys('nombre', 'correo', 'telefono', 'contrasena');",
+              "  pm.expect(errores).to.include.all.keys('nombre', 'correo', 'telefono', 'contrasena', 'identificacion',",
+              "    'direccion', 'origenFondos', 'declaraciones', 'perfil', 'aceptaAcuerdoCliente');",
               "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Registro con documento repetido",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correoOtro}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\",\n  \"identificacion\": {\n    \"tipoDocumento\": \"CC\",\n    \"numeroDocumento\": \"{{documento}}\",\n    \"fechaNacimiento\": \"1998-04-12\",\n    \"paisCiudadania\": \"COL\",\n    \"paisNacimiento\": \"COL\",\n    \"paisResidenciaFiscal\": \"COL\"\n  },\n  \"direccion\": {\n    \"linea\": \"Calle 40 # 8-50\",\n    \"ciudad\": \"Bogotá\",\n    \"departamento\": \"Cundinamarca\",\n    \"codigoPostal\": \"110231\",\n    \"pais\": \"COL\"\n  },\n  \"origenFondos\": [\n    \"EMPLEO\",\n    \"AHORROS\"\n  ],\n  \"declaraciones\": {\n    \"personaControl\": false,\n    \"afiliadoBolsaFinra\": false,\n    \"politicamenteExpuesto\": false,\n    \"familiarExpuesto\": false\n  },\n  \"perfil\": {\n    \"nivelExperiencia\": \"PRINCIPIANTE\",\n    \"interesesMercado\": [\n      \"NASDAQ\"\n    ],\n    \"interesesSector\": [\n      \"TECNOLOGIA\"\n    ]\n  },\n  \"aceptaAcuerdoCliente\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('correoOtro', `otra+${Date.now()}@ejemplo.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('409 documento repetido', () => {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.json().detail).to.include('documento');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Registro de un menor de edad",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correoMenor}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\",\n  \"identificacion\": {\n    \"tipoDocumento\": \"CC\",\n    \"numeroDocumento\": \"{{documentoMenor}}\",\n    \"fechaNacimiento\": \"{{fechaMenor}}\",\n    \"paisCiudadania\": \"COL\",\n    \"paisNacimiento\": \"COL\",\n    \"paisResidenciaFiscal\": \"COL\"\n  },\n  \"direccion\": {\n    \"linea\": \"Calle 40 # 8-50\",\n    \"ciudad\": \"Bogotá\",\n    \"departamento\": \"Cundinamarca\",\n    \"codigoPostal\": \"110231\",\n    \"pais\": \"COL\"\n  },\n  \"origenFondos\": [\n    \"EMPLEO\",\n    \"AHORROS\"\n  ],\n  \"declaraciones\": {\n    \"personaControl\": false,\n    \"afiliadoBolsaFinra\": false,\n    \"politicamenteExpuesto\": false,\n    \"familiarExpuesto\": false\n  },\n  \"perfil\": {\n    \"nivelExperiencia\": \"PRINCIPIANTE\",\n    \"interesesMercado\": [\n      \"NASDAQ\"\n    ],\n    \"interesesSector\": [\n      \"TECNOLOGIA\"\n    ]\n  },\n  \"aceptaAcuerdoCliente\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('correoMenor', `menor+${Date.now()}@ejemplo.com`);",
+              "pm.collectionVariables.set('documentoMenor', String(Math.floor(1e9 + Math.random() * 9e9)));",
+              "const d = new Date(); d.setFullYear(d.getFullYear() - 17);",
+              "pm.collectionVariables.set('fechaMenor', d.toISOString().slice(0, 10));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400 por la edad', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().errores).to.have.property('identificacion.fechaNacimiento');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login antes de verificar el teléfono",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403 cuenta sin verificar', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · leer el código de verificación",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{ms08Url}}/interno/envios/simulados?destino={{telefonoQuery}}",
+          "host": [
+            "{{ms08Url}}"
+          ],
+          "path": [
+            "interno",
+            "envios",
+            "simulados"
+          ],
+          "query": [
+            {
+              "key": "destino",
+              "value": "{{telefonoQuery}}"
+            }
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// El \"+\" sin codificar llega como espacio en la query.",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(pm.variables.get('telefono')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "// Un código incorrecto garantizado para la siguiente prueba.",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar registro con código incorrecto",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigoIncorrecto}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 con intentos restantes', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().intentosRestantes).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar registro",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 cuenta activa', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().estado).to.eql('ACTIVO');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar registro reutilizando el código",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 el código ya se usó', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reenviar código a un correo inexistente",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/registro/reenviar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"nadie+{{$timestamp}}@ejemplo.com\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 sin revelar si el correo existe', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Datos para el bróker (interno, ms05)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/{{usuarioId}}/datos-broker",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const d = pm.response.json();",
+              "pm.test('200 sin token, con los bloques que pide el bróker', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(d.estado).to.eql('ACTIVO');",
+              "  pm.expect(d.identidad.numeroDocumento).to.eql(pm.collectionVariables.get('documento'));",
+              "  pm.expect(d.identidad.origenFondos).to.eql(['AHORROS', 'EMPLEO']);",
+              "  pm.expect(d.contacto.direccion.pais).to.eql('COL');",
+              "  pm.expect(d.declaraciones.politicamenteExpuesto).to.eql(false);",
+              "});",
+              "pm.test('la firma tiene la IP de X-Real-IP y la pone el servidor', () => {",
+              "  pm.expect(d.acuerdos[0].acuerdo).to.eql('CLIENTE_ALPACA');",
+              "  pm.expect(d.acuerdos[0].ip).to.eql('190.85.10.20');",
+              "  pm.expect(d.acuerdos[0].firmadoEn).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Datos para el bróker de un usuario inexistente",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/00000000-0000-0000-0000-000000000000/datos-broker",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
             ]
           }
         }

@@ -31,7 +31,12 @@ public class SeguridadConfig {
             .authorizeHttpRequests(peticiones -> peticiones
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
-                .requestMatchers(HttpMethod.POST, "/auth/registro", "/auth/login", "/auth/mfa/verificar").permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/registro", "/auth/registro/verificar",
+                    "/auth/registro/reenviar", "/auth/login", "/auth/mfa/verificar").permitAll()
+                // Solo red backend: inf01 no publica /interno/ (responde 404).
+                .requestMatchers("/interno/**").permitAll()
+                // Documentación OpenAPI (inf01 decide si se publica; §10 de repositorios/CLAUDE.md).
+                .requestMatchers(HttpMethod.GET, "/docs", "/docs/**").permitAll()
                 .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(convertidorRoles())));

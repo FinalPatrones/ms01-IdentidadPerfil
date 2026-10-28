@@ -76,4 +76,13 @@ class RedisAlmacenMfaTest {
 
         verify(redis).delete(List.of("mfa:" + usuario, "mfa:intentos:" + usuario));
     }
+
+    @Test
+    void elContadorDeEnviosFijaLaVentanaSoloLaPrimeraVez() {
+        when(valores.increment("mfa:envios:" + usuario)).thenReturn(1L, 2L);
+
+        assertThat(almacen.registrarEnvio(usuario, Duration.ofMinutes(15))).isEqualTo(1);
+        assertThat(almacen.registrarEnvio(usuario, Duration.ofMinutes(15))).isEqualTo(2);
+        verify(redis).expire("mfa:envios:" + usuario, Duration.ofMinutes(15));
+    }
 }

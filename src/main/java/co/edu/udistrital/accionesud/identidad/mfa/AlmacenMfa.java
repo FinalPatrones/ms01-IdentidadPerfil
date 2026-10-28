@@ -16,4 +16,10 @@ public interface AlmacenMfa {
     long registrarIntentoFallido(UUID usuarioId);
 
     void eliminar(UUID usuarioId);
+
+    /**
+     * Cuenta un envío de código en la ventana (la primera vez fija su TTL) y
+     * devuelve cuántos van. Sirve para limitar los reenvíos.
+     */
+    long registrarEnvio(UUID usuarioId, Duration ventana);
 }

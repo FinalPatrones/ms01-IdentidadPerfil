@@ -9,97 +9,149 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
+import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
-import co.edu.udistrital.accionesud.identidad.dominio.EventoOutbox;
+import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
+import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
+import co.edu.udistrital.accionesud.identidad.dominio.Perfil;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
+import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.repositorio.OutboxRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.AceptacionAcuerdoRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.DatosBrokerRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.PerfilRepositorio;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
-import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio.SolicitudRegistro;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 class RegistroServicioTest {
 
-    private static final SolicitudRegistro SOLICITUD = new SolicitudRegistro(
-        "Ana", "Pérez", "Ana@Ejemplo.com", Fixtures.TELEFONO, "Secreta123");
-
-    private final JsonMapper json = JsonMapper.builder().build();
     private UsuarioRepositorio usuarios;
-    private OutboxRepositorio outbox;
+    private DatosBrokerRepositorio datosBroker;
+    private PerfilRepositorio perfiles;
+    private AceptacionAcuerdoRepositorio aceptaciones;
     private BCryptPasswordEncoder codificador;
     private RegistroServicio servicio;
 
     @BeforeEach
     void preparar() {
         usuarios = mock(UsuarioRepositorio.class);
-        outbox = mock(OutboxRepositorio.class);
+        datosBroker = mock(DatosBrokerRepositorio.class);
+        perfiles = mock(PerfilRepositorio.class);
+        aceptaciones = mock(AceptacionAcuerdoRepositorio.class);
         codificador = new BCryptPasswordEncoder(4);
-        servicio = new RegistroServicio(
-            usuarios, outbox, codificador, json, Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC));
+        servicio = new RegistroServicio(usuarios, datosBroker, perfiles, aceptaciones, codificador,
+            Fixtures.propiedadesRegistro(), Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC));
     }
 
     @Test
-    void creaUnInversionistaActivoConLaContrasenaHasheada() {
-        Usuario usuario = servicio.registrar(SOLICITUD);
+    void creaUnInversionistaPendienteDeVerificarConLaContrasenaHasheada() {
+        Usuario usuario = servicio.registrar(Fixtures.solicitud(), Fixtures.IP);
 
         assertThat(usuario.getCorreo()).isEqualTo("ana@ejemplo.com");
         assertThat(usuario.getRoles()).containsExactly(Rol.INVERSIONISTA);
-        assertThat(usuario.getEstado()).isEqualTo(EstadoUsuario.ACTIVO);
+        assertThat(usuario.getEstado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
         assertThat(usuario.getCreadoEn()).isEqualTo(Fixtures.AHORA);
-        assertThat(usuario.getHashContrasena()).isNotEqualTo("Secreta123");
         assertThat(codificador.matches("Secreta123", usuario.getHashContrasena())).isTrue();
         verify(usuarios).saveAndFlush(usuario);
     }
 
     @Test
-    void dejaUsuarioRegistradoEnElOutboxSinLaContrasena() {
-        Usuario usuario = servicio.registrar(SOLICITUD);
+    void guardaLosDatosDelBrokerElPerfilYLaFirmaDelAcuerdo() {
+        Usuario usuario = servicio.registrar(Fixtures.solicitud(), Fixtures.IP);
 
-        ArgumentCaptor<EventoOutbox> evento = ArgumentCaptor.forClass(EventoOutbox.class);
-        verify(outbox).save(evento.capture());
-        EventoOutbox guardado = evento.getValue();
-        assertThat(guardado.getTipoEvento()).isEqualTo("UsuarioRegistrado");
-        assertThat(guardado.getAgregadoTipo()).isEqualTo("Usuario");
-        assertThat(guardado.getAgregadoId()).isEqualTo(usuario.getId());
-        assertThat(guardado.getPublicadoEn()).isNull();
-        assertThat(guardado.getCreadoEn()).isEqualTo(Fixtures.AHORA);
+        ArgumentCaptor<DatosBroker> datos = ArgumentCaptor.forClass(DatosBroker.class);
+        verify(datosBroker).saveAndFlush(datos.capture());
+        assertThat(datos.getValue().getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(datos.getValue().identificacion().numeroDocumento()).isEqualTo(Fixtures.DOCUMENTO);
+        assertThat(datos.getValue().identificacion().tipoDocumento()).isEqualTo(TipoDocumento.CC);
+        assertThat(datos.getValue().direccion()).isEqualTo(Fixtures.direccion());
+        assertThat(datos.getValue().getOrigenFondos()).containsExactlyInAnyOrder(
+            OrigenFondos.EMPLEO, OrigenFondos.AHORROS);
+        assertThat(datos.getValue().declaraciones().politicamenteExpuesto()).isFalse();
+        assertThat(datos.getValue().toString()).doesNotContain(Fixtures.DOCUMENTO).doesNotContain("Calle");
 
-        JsonNode payload = json.readTree(guardado.getPayload());
-        assertThat(payload.get("eventId").asString()).isEqualTo(guardado.getId().toString());
-        assertThat(payload.get("usuarioId").asString()).isEqualTo(usuario.getId().toString());
-        assertThat(payload.get("correo").asString()).isEqualTo("ana@ejemplo.com");
-        assertThat(payload.get("telefono").asString()).isEqualTo(Fixtures.TELEFONO);
-        assertThat(payload.get("roles").get(0).asString()).isEqualTo("INVERSIONISTA");
-        assertThat(guardado.getPayload()).doesNotContain("Secreta123").doesNotContain("contrasena");
+        ArgumentCaptor<Perfil> perfil = ArgumentCaptor.forClass(Perfil.class);
+        verify(perfiles).save(perfil.capture());
+        assertThat(perfil.getValue().getNivel()).isEqualTo(NivelExperiencia.PRINCIPIANTE);
+        assertThat(perfil.getValue().getInteresesMercado()).containsExactly("NASDAQ");
+        assertThat(perfil.getValue().getInteresesSector()).containsExactly("TECNOLOGIA");
+        assertThat(perfil.getValue().getPremiumHasta()).isNull();
+        assertThat(perfil.getValue().getCuentaBrokerEstado()).isNull();
+
+        ArgumentCaptor<AceptacionAcuerdo> firma = ArgumentCaptor.forClass(AceptacionAcuerdo.class);
+        verify(aceptaciones).save(firma.capture());
+        assertThat(firma.getValue().getUsuarioId()).isEqualTo(usuario.getId());
+        assertThat(firma.getValue().getAcuerdo()).isEqualTo(AceptacionAcuerdo.CLIENTE_ALPACA);
+        assertThat(firma.getValue().getVersion()).isEqualTo("acuerdo-v1");
+        assertThat(firma.getValue().getFirmadoEn()).isEqualTo(Fixtures.AHORA);
+        assertThat(firma.getValue().getIp()).isEqualTo(Fixtures.IP);
+    }
+
+    @Test
+    void rechazaAMenoresDeEdad() {
+        LocalDate diecisieteAnios = LocalDate.of(2008, 10, 26);
+
+        assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(diecisieteAnios), Fixtures.IP))
+            .isInstanceOfSatisfying(DatosRegistroInvalidosException.class,
+                e -> assertThat(e.getErrores()).containsKey("identificacion.fechaNacimiento"));
+        verify(usuarios, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aceptaAQuienCumple18Hoy() {
+        assertThat(servicio.registrar(Fixtures.solicitud(LocalDate.of(2008, 10, 25)), Fixtures.IP)).isNotNull();
     }
 
     @Test
     void rechazaUnCorreoYaRegistradoSinImportarMayusculas() {
         when(usuarios.existsByCorreo("ana@ejemplo.com")).thenReturn(true);
 
-        assertThatThrownBy(() -> servicio.registrar(SOLICITUD)).isInstanceOf(CorreoYaRegistradoException.class);
+        assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(), Fixtures.IP))
+            .isInstanceOf(CorreoYaRegistradoException.class);
         verify(usuarios, never()).saveAndFlush(any());
-        verify(outbox, never()).save(any());
     }
 
     @Test
-    void unRegistroSimultaneoTambienEsCorreoRepetido() {
+    void rechazaUnDocumentoYaRegistrado() {
+        when(datosBroker.existsByTipoDocumentoAndNumeroDocumento(TipoDocumento.CC, Fixtures.DOCUMENTO))
+            .thenReturn(true);
+
+        assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(), Fixtures.IP))
+            .isInstanceOf(DocumentoYaRegistradoException.class);
+        verify(usuarios, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void unRegistroSimultaneoConElMismoCorreoEsCorreoRepetido() {
         when(usuarios.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("ux_usuario_correo"));
 
-        assertThatThrownBy(() -> servicio.registrar(SOLICITUD)).isInstanceOf(CorreoYaRegistradoException.class);
-        verify(outbox, never()).save(any());
+        assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(), Fixtures.IP))
+            .isInstanceOf(CorreoYaRegistradoException.class);
+        verify(perfiles, never()).save(any());
     }
 
     @Test
-    void laSolicitudNoImprimeLaContrasena() {
-        assertThat(SOLICITUD.toString()).doesNotContain("Secreta123");
+    void unRegistroSimultaneoConElMismoDocumentoEsDocumentoRepetido() {
+        when(datosBroker.saveAndFlush(any()))
+            .thenThrow(new DataIntegrityViolationException("violates \"ux_identificacion_documento\""));
+
+        assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(), Fixtures.IP))
+            .isInstanceOf(DocumentoYaRegistradoException.class);
+    }
+
+    @Test
+    void laSolicitudNoImprimeDatosSensibles() {
+        assertThat(Fixtures.solicitud().toString())
+            .doesNotContain("Secreta123").doesNotContain(Fixtures.DOCUMENTO).doesNotContain("Calle");
+        assertThat(Fixtures.identificacion(LocalDate.of(1998, 4, 12)).toString()).doesNotContain(Fixtures.DOCUMENTO);
+        assertThat(Fixtures.direccion().toString()).doesNotContain("Calle");
     }
 }
