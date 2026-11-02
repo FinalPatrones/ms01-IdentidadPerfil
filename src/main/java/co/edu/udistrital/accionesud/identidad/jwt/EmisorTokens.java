@@ -16,13 +16,19 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Component;
 
-/** Emite el access token RS256 con el usuario, su nombre, sus roles y su estado. */
+/**
+ * Emite el access token RS256 con el usuario, su nombre, sus roles, su estado, si
+ * es premium (proyección de ms11) y la versión de sesión ({@code sv}).
+ */
 @Component
 public class EmisorTokens {
 
     public static final String CLAIM_ROLES = "roles";
     public static final String CLAIM_ESTADO = "estado";
     public static final String CLAIM_NOMBRE = "nombre";
+    public static final String CLAIM_PREMIUM = "premium";
+    /** Versión de sesión: si es menor que la vigente en db05, el token está revocado. */
+    public static final String CLAIM_VERSION_SESION = "sv";
 
     private final JwtEncoder codificador;
     private final String idLlave;
@@ -38,7 +44,7 @@ public class EmisorTokens {
         this.reloj = reloj;
     }
 
-    public TokenAcceso emitir(Usuario usuario) {
+    public TokenAcceso emitir(Usuario usuario, boolean premium) {
         Instant ahora = reloj.instant();
         List<String> roles = usuario.getRoles().stream().map(Rol::name).sorted().toList();
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -51,13 +57,19 @@ public class EmisorTokens {
             .claim(CLAIM_ESTADO, usuario.getEstado().name())
             // Para mostrar en la barra superior sin pedir el perfil completo.
             .claim(CLAIM_NOMBRE, usuario.getNombre() + " " + usuario.getApellido())
+            .claim(CLAIM_PREMIUM, premium)
+            .claim(CLAIM_VERSION_SESION, usuario.getVersionSesion())
             .build();
         JwsHeader cabecera = JwsHeader.with(SignatureAlgorithm.RS256).keyId(idLlave).type("JWT").build();
         String token = codificador.encode(JwtEncoderParameters.from(cabecera, claims)).getTokenValue();
         return new TokenAcceso(token, "Bearer", duracion.toSeconds());
     }
 
-    /** Respuesta de {@code POST /auth/mfa/verificar}. */
+    public Duration getDuracion() {
+        return duracion;
+    }
+
+    /** Respuesta de {@code POST /auth/mfa/verificar} y {@code POST /auth/token/refrescar}. */
     public record TokenAcceso(String accessToken, String tokenType, long expiraEn) {
     }
 }

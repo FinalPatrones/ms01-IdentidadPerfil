@@ -6,11 +6,14 @@ import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio.SolicitudRegistro;
+import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.EnumSet;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 
 /** Datos de prueba compartidos (todos ficticios). */
 public final class Fixtures {
@@ -41,6 +44,36 @@ public final class Fixtures {
             new PropiedadesMs01.Jwt("acciones-ud-ms01", Duration.ofMinutes(15), ""),
             new PropiedadesMs01.Mfa(Duration.ofMinutes(5), 5, pimienta, canal),
             new PropiedadesMs01.Ms08("http://localhost:3000", Duration.ofSeconds(2)));
+    }
+
+    public static PropiedadesSesion propiedadesSesion() {
+        return new PropiedadesSesion(Duration.ofDays(7), "ud_refresh", "/api/auth", true, 5, 20,
+            Duration.ofMinutes(15), Duration.ofMinutes(15), Duration.ofSeconds(60));
+    }
+
+    /** Lista de revocación vacía: ningún token revocado. */
+    public static ListaRevocacion sinRevocaciones() {
+        return new ListaRevocacion() {
+            @Override
+            public void revocarToken(String jti, Duration restante) {
+                // Sin efecto en las pruebas.
+            }
+
+            @Override
+            public boolean tokenRevocado(String jti) {
+                return false;
+            }
+
+            @Override
+            public void fijarVersionMinima(UUID usuarioId, int version, Duration vigencia) {
+                // Sin efecto en las pruebas.
+            }
+
+            @Override
+            public OptionalLong versionMinima(UUID usuarioId) {
+                return OptionalLong.empty();
+            }
+        };
     }
 
     public static PropiedadesRegistro propiedadesRegistro() {

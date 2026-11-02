@@ -44,8 +44,13 @@ public class DatosBroker {
     @Column(name = "tipo_documento", nullable = false)
     private TipoDocumento tipoDocumento;
 
-    @Column(name = "numero_documento", nullable = false)
-    private String numeroDocumento;
+    /** AES-256-GCM en base64 (cifrado.CifradoDocumento); nunca en claro en db01. */
+    @Column(name = "numero_documento_cifrado", nullable = false)
+    private String numeroDocumentoCifrado;
+
+    /** HMAC del tipo y el número: hace cumplir "un documento, una cuenta". */
+    @Column(name = "huella_documento", nullable = false)
+    private String huellaDocumento;
 
     @Column(name = "fecha_nacimiento", nullable = false)
     private LocalDate fechaNacimiento;
@@ -96,11 +101,16 @@ public class DatosBroker {
     protected DatosBroker() {
     }
 
-    public DatosBroker(UUID usuarioId, Identificacion identificacion, Direccion direccion,
-            Declaraciones declaraciones, Set<OrigenFondos> origenFondos) {
+    /**
+     * El número de {@code identificacion} no se guarda: llegan aparte su versión
+     * cifrada y su huella, calculadas por el servicio.
+     */
+    public DatosBroker(UUID usuarioId, Identificacion identificacion, DocumentoProtegido documento,
+            Direccion direccion, Declaraciones declaraciones, Set<OrigenFondos> origenFondos) {
         this.usuarioId = usuarioId;
         this.tipoDocumento = identificacion.tipoDocumento();
-        this.numeroDocumento = identificacion.numeroDocumento().trim();
+        this.numeroDocumentoCifrado = documento.cifrado();
+        this.huellaDocumento = documento.huella();
         this.fechaNacimiento = identificacion.fechaNacimiento();
         this.paisCiudadania = identificacion.paisCiudadania();
         this.paisNacimiento = identificacion.paisNacimiento();
@@ -121,9 +131,14 @@ public class DatosBroker {
         return usuarioId;
     }
 
-    public Identificacion identificacion() {
+    /** Identificación con el número ya descifrado por quien llama. */
+    public Identificacion identificacion(String numeroDocumento) {
         return new Identificacion(tipoDocumento, numeroDocumento, fechaNacimiento, paisCiudadania, paisNacimiento,
             paisResidenciaFiscal);
+    }
+
+    public String getNumeroDocumentoCifrado() {
+        return numeroDocumentoCifrado;
     }
 
     public Direccion direccion() {
@@ -151,6 +166,15 @@ public class DatosBroker {
         @Override
         public String toString() {
             return "Identificacion[tipoDocumento=" + tipoDocumento + "]";
+        }
+    }
+
+    /** Número de documento cifrado y su huella. */
+    public record DocumentoProtegido(String cifrado, String huella) {
+
+        @Override
+        public String toString() {
+            return "DocumentoProtegido[***]";
         }
     }
 

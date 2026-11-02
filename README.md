@@ -9,18 +9,19 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_identidad`) · db05 redis-state |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Registro, login con MFA (código por ms08) y emisión/verificación de JWT RS256; outbox sin publicador todavía |
+| Estado | Completo para el Inc. 1 y EP-03: registro con verificación, login con MFA, sesión (JWT RS256 + refresh rotativo), recuperación de contraseña, perfil, preferencias, administración de usuarios internos y eventos (outbox e inbox). Pendientes en [docs/backlog.md](docs/backlog.md). |
 
 ## Qué hace
 
 Es el **único dueño del agregado usuario**: credenciales, segundo factor (MFA), tokens, roles, estado y perfil. Fusiona en un solo servicio lo que en versiones anteriores eran Auth y Usuarios.
 
 - Registro con datos personales, intereses (mercados y sectores) y nivel (principiante o experimentado).
-- Inicio de sesión con contraseña + código de verificación por correo o SMS (MFA), con bloqueo tras N intentos fallidos.
-- Emisión de access token y refresh token (JWT firmado), rotación del refresh token y revocación (logout, usuario restringido).
+- Inicio de sesión con contraseña + código de verificación (MFA) por correo, SMS o WhatsApp; bloqueo temporal tras 5 contraseñas fallidas o 3 códigos fallidos; reenvío del código cada 60 s.
+- Access token JWT (RS256, 15 min) y refresh token opaco en cookie HttpOnly, de un solo uso (rotación con detección de reuso); logout y revocación de todas las sesiones al cambiar contraseña, rol o estado.
+- Recuperación de contraseña con código de un solo uso; los usuarios internos la usan para definir la primera.
 - Verificación de tokens para el gateway (inf01) y publicación de las llaves públicas (JWKS).
 - Roles: inversionista, comisionista, administrador, legal/cumplimiento y junta directiva.
-- Estado del usuario: activo u **Operaciones Restringidas**.
+- Estado del usuario: activo, **Operaciones Restringidas** (por ms09 o un administrador) o inactivo; administración de usuarios internos con la certificación del comisionista.
 - Preferencias de notificación, de visualización del portafolio y de operaciones (tipo de orden por defecto, límite diario, doble autorización).
 - Marca de usuario premium en el token cuando ms11 activa la suscripción.
 
@@ -30,21 +31,21 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 ## Cómo lo hace
 
-**Stack previsto**
+**Stack**
 
-- Spring Boot con **Spring Security** (autenticación, autorización por rol y por método, bcrypt/argon2).
-- **Spring Authorization Server** para emitir JWT estándar (OAuth2/OIDC) y exponer el JWKS: cualquier servicio, en cualquier lenguaje, puede validar el token sin consultar a ms01.
-- Spring Data JPA sobre PostgreSQL y Spring Data Redis para MFA y lista de revocación.
-- Spring AMQP para publicar en RabbitMQ (inf02, vhost `/critico`).
+- Spring Boot 4.1 con **Spring Security** como resource server (autorización por rol, bcrypt costo 12).
+- JWT RS256 firmado con Nimbus y JWKS público: cualquier servicio, en cualquier lenguaje, puede validar el token sin consultar a ms01. No se usa Spring Authorization Server (no hace falta OAuth2 completo).
+- Spring Data JPA sobre PostgreSQL con Flyway y Spring Data Redis para MFA, límites y lista de revocación.
+- Spring AMQP para publicar en `/critico` y `/soporte` (inf02) y consumir `ms01.eventos`.
 
 **Flujo de login con MFA**
 
 1. `POST /auth/login` valida credenciales y genera un código MFA.
 2. El código se guarda **como hash con TTL** en db05 (`mfa:{userId}`) y se cuentan los intentos (`mfa:intentos:{userId}`).
 3. ms01 pide el envío a ms08 por el endpoint interno síncrono `POST /interno/envios/mfa`. **El código nunca pasa por RabbitMQ**: no queda en colas, DLQ ni auditoría.
-4. `POST /auth/mfa/verificar` compara el hash y entrega access + refresh token.
+4. `POST /auth/mfa/verificar` compara el hash y entrega el access token en el cuerpo y el refresh token en la cookie `ud_refresh` (HttpOnly, Secure, SameSite=Strict, Path `/api/auth`).
 
-**Revocación:** el `jti` de los tokens revocados se guarda en db05 (`jwt:deny:{jti}`) con expiración igual a la del token.
+**Revocación:** el logout guarda el `jti` en db05 (`jwt:deny:{jti}`) con la vida restante del token. Para revocar todos los tokens de un usuario sube `usuario.version_sesion` (claim `sv`) y la publica en `jwt:deny:usuario:{id}`; los tokens con una versión menor se rechazan. Ambas listas se consultan en cada validación, incluida la subpetición `auth_request` de inf01.
 
 **Publicación de eventos:** patrón **outbox transaccional**. El evento se guarda en la tabla outbox de `bd_identidad` en la misma transacción que el cambio; un proceso aparte lo publica en inf02. Si RabbitMQ no está disponible, el evento espera en la base.
 
@@ -52,13 +53,13 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 | Almacén | Contenido |
 |---|---|
-| db01 · `bd_identidad` | usuarios, credenciales (hash), roles, perfil, intereses, preferencias, outbox |
-| db05 | `mfa:{userId}`, `mfa:intentos:{userId}`, `jwt:deny:{jti}` |
+| db01 · `bd_identidad` | usuarios, credenciales (hash), roles, datos del bróker (documento cifrado con AES-GCM), perfil, intereses, preferencias, refresh tokens (hash), certificaciones, outbox, inbox |
+| db05 | `mfa:*`, `recuperacion:*`, `login:fallos:*`, `login:bloqueo:*`, `*:espera:*`, `jwt:deny:{jti}`, `jwt:deny:usuario:{id}` |
 
 **Eventos**
 
-- Publica: `UsuarioRegistrado`, `PreferenciasActualizadas`, `UsuarioEstadoCambiado`.
-- Consume: `UsuarioRestringido` y `RestriccionLevantada` (ms09), `SuscripcionActivada` y `SuscripcionCancelada` (ms11), `CuentaBrokerCreada` (ms05).
+- Publica (outbox): `UsuarioRegistrado` y `UsuarioEstadoCambiado` en `/critico`; `PreferenciasActualizadas` en `/soporte`.
+- Consume de `ms01.eventos` (`/critico`, con inbox): `UsuarioRestringido` y `RestriccionLevantada` (ms09), `SuscripcionActivada` y `SuscripcionCancelada` (ms11), `CuentaBrokerCreada` (ms05). Un mensaje fuera de contrato va directo a `ms01.eventos.dlq`.
 
 **Principios de diseño**
 
@@ -73,8 +74,7 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 ## Pendientes
 
-- **PV-06:** mecanismo de validación del JWT en inf01 (`auth_request` contra `/auth/verificar`, OpenResty o validación en cada servicio con el JWKS). Nginx open source no valida JWT por sí solo.
-- Alternativa de no construir: Keycloak como proveedor de identidad, dejando en ms01 solo el perfil.
+Ver [docs/backlog.md](docs/backlog.md). La validación del JWT en inf01 (PV-06) quedó resuelta con `auth_request` contra `GET /auth/verificar`.
 
 ## Ejecución local
 
@@ -90,7 +90,8 @@ docker run -d --rm --name db05-local -p 127.0.0.1:6390:6379 redis:7-alpine redis
 
 JDBC_DATABASE_URL=jdbc:postgresql://localhost:5401/bd_identidad POSTGRES_USER=ms01 POSTGRES_PASSWORD=ms01local \
 REDIS_STATE_URL=redis://:redislocal@localhost:6390/0 MS08_URL=http://localhost:3108 \
-./mvnw spring-boot:run   # http://localhost:8080
+SECRET_APP=secreto-local MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com MS01_ADMIN_INICIAL_TELEFONO=+573001110000 \
+MS01_EVENTOS_CONSUMIR=false ./mvnw spring-boot:run   # http://localhost:8080
 ```
 
 ### Variables de entorno
@@ -100,12 +101,20 @@ En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `JDBC_DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `localhost:5432/bd_identidad`, `ms01`, vacío | db01. |
-| `REDIS_STATE_URL` | `redis://localhost:6379/0` | db05: `mfa:{userId}`, `mfa:intentos:{userId}`. |
+| `REDIS_STATE_URL` | `redis://localhost:6379/0` | db05: códigos, límites y lista de revocación. |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | `localhost`, `5672`, `ms01`, vacío | inf02; ms01 se conecta a `/critico` y a `/soporte` con el mismo usuario. |
+| `MS01_EVENTOS_CONSUMIR` | `true` | `false` apaga el consumo de `ms01.eventos` (local sin inf02). |
+| `SECRET_APP` (o `MS01_DOCUMENTO_SECRETO`) | — | **Obligatorio.** De él se derivan las llaves del cifrado del número de documento; cambiarlo deja ilegibles los documentos guardados. |
 | `MS08_URL`, `MS08_TIMEOUT` | `http://ms08:3000`, `5s` | Envío síncrono del código MFA. |
 | `MS01_JWT_LLAVE_PRIVADA` | vacío | PEM PKCS#8 RSA. Vacío: llave temporal (los tokens mueren al reiniciar). |
 | `MS01_JWT_EMISOR`, `MS01_JWT_DURACION` | `acciones-ud-ms01`, `15m` | Claim `iss` y vigencia del access token. |
 | `MS01_MFA_PIMIENTA` | `SECRET_APP` | Secreto del HMAC del código. Por defecto es `SECRET_APP`, el secreto común (Infisical `/compartidos`); si ninguno está, aleatoria por arranque. |
-| `MS01_MFA_VIGENCIA`, `MS01_MFA_INTENTOS_MAXIMOS` | `5m`, `5` | Vigencia del código e intentos antes de invalidarlo. |
+| `MS01_MFA_VIGENCIA`, `MS01_MFA_INTENTOS_MAXIMOS` | `5m`, `3` | Vigencia del código e intentos antes de invalidarlo (HU-10 CA2); al agotarlos se bloquea el login. |
+| `MS01_REFRESH_DURACION` | `7d` | Vigencia del refresh token. |
+| `MS01_COOKIE_RUTA`, `MS01_COOKIE_SEGURA` | `/api/auth`, `true` | Ruta y `Secure` de la cookie del refresh token. |
+| `MS01_LOGIN_INTENTOS_MAXIMOS`, `MS01_LOGIN_INTENTOS_IP`, `MS01_LOGIN_VENTANA`, `MS01_LOGIN_BLOQUEO` | `5`, `20`, `15m`, `15m` | Contraseñas fallidas por correo y por IP en la ventana, y duración del bloqueo. |
+| `MS01_REENVIO_ESPERA` | `60s` | Espera mínima entre dos envíos de código (HU-10 CA3). |
+| `MS01_ADMIN_INICIAL_CORREO`, `MS01_ADMIN_INICIAL_TELEFONO` | vacío | Primer administrador: se crea al arrancar si no hay ninguno; define su contraseña con la recuperación. |
 | `MS01_MFA_CANAL` | `correo` | Canal de ms08 para el código: `correo` (a la dirección del usuario), `sms` o `whatsapp` (a su teléfono). `correo` mientras Twilio esté en Trial: SMS no envía texto propio y el sandbox de WhatsApp exige que el usuario escriba antes. |
 
 ### Calidad
@@ -121,7 +130,9 @@ Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `t
 
 ### Pruebas de integración (Postman)
 
-`postman/ms01-identidad.postman_collection.json` recorre registro → login → lectura del código en el buzón de ms08 simulado → verificación MFA → `GET /auth/verificar`, más los casos de error (409, 400, 401, 429).
+`postman/ms01-identidad.postman_collection.json` (100 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
+
+Requisitos del ms01 bajo prueba: `MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com` (el `adminCorreo` del entorno), un `MS01_ADMIN_INICIAL_TELEFONO` válido y `MS01_REENVIO_ESPERA=3s` para no esperar 60 s entre envíos. Se puede correr varias veces sobre la misma base.
 
 ```bash
 make integracion MS01_URL=http://localhost:8080 MS08_URL=http://localhost:3108

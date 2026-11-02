@@ -21,7 +21,7 @@ public record RespuestaDatosBroker(
     public static RespuestaDatosBroker de(DatosParaBroker fuente) {
         Usuario usuario = fuente.usuario();
         DatosBroker datos = fuente.datos();
-        DatosBroker.Identificacion id = datos.identificacion();
+        DatosBroker.Identificacion id = fuente.identificacion();
         return new RespuestaDatosBroker(
             usuario.getId(), usuario.getEstado().name(),
             new Contacto(usuario.getCorreo(), usuario.getTelefono(), datos.direccion()),

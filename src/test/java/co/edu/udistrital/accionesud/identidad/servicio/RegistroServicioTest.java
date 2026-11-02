@@ -48,7 +48,8 @@ class RegistroServicioTest {
         aceptaciones = mock(AceptacionAcuerdoRepositorio.class);
         codificador = new BCryptPasswordEncoder(4);
         servicio = new RegistroServicio(usuarios, datosBroker, perfiles, aceptaciones, codificador,
-            Fixtures.propiedadesRegistro(), Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC));
+            DatosBrokerServicioTest.CIFRADO, Fixtures.propiedadesRegistro(),
+            Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC));
     }
 
     @Test
@@ -70,8 +71,11 @@ class RegistroServicioTest {
         ArgumentCaptor<DatosBroker> datos = ArgumentCaptor.forClass(DatosBroker.class);
         verify(datosBroker).saveAndFlush(datos.capture());
         assertThat(datos.getValue().getUsuarioId()).isEqualTo(usuario.getId());
-        assertThat(datos.getValue().identificacion().numeroDocumento()).isEqualTo(Fixtures.DOCUMENTO);
-        assertThat(datos.getValue().identificacion().tipoDocumento()).isEqualTo(TipoDocumento.CC);
+        // El número se guarda cifrado (con IV aleatorio) y se recupera igual al descifrarlo.
+        String cifrado = datos.getValue().getNumeroDocumentoCifrado();
+        assertThat(cifrado).doesNotContain(Fixtures.DOCUMENTO);
+        assertThat(DatosBrokerServicioTest.CIFRADO.descifrar(cifrado)).isEqualTo(Fixtures.DOCUMENTO);
+        assertThat(datos.getValue().identificacion("x").tipoDocumento()).isEqualTo(TipoDocumento.CC);
         assertThat(datos.getValue().direccion()).isEqualTo(Fixtures.direccion());
         assertThat(datos.getValue().getOrigenFondos()).containsExactlyInAnyOrder(
             OrigenFondos.EMPLEO, OrigenFondos.AHORROS);
@@ -121,8 +125,9 @@ class RegistroServicioTest {
 
     @Test
     void rechazaUnDocumentoYaRegistrado() {
-        when(datosBroker.existsByTipoDocumentoAndNumeroDocumento(TipoDocumento.CC, Fixtures.DOCUMENTO))
-            .thenReturn(true);
+        // La huella no distingue espacios ni mayúsculas: " 1012345678 " es el mismo documento.
+        String huella = DatosBrokerServicioTest.CIFRADO.huella(TipoDocumento.CC, Fixtures.DOCUMENTO);
+        when(datosBroker.existsByTipoDocumentoAndHuellaDocumento(TipoDocumento.CC, huella)).thenReturn(true);
 
         assertThatThrownBy(() -> servicio.registrar(Fixtures.solicitud(), Fixtures.IP))
             .isInstanceOf(DocumentoYaRegistradoException.class);

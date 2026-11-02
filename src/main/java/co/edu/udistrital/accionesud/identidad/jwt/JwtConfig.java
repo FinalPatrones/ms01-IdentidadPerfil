@@ -1,6 +1,8 @@
 package co.edu.udistrital.accionesud.identidad.jwt;
 
 import co.edu.udistrital.accionesud.identidad.PropiedadesMs01;
+import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
+import co.edu.udistrital.accionesud.identidad.sesion.ValidadorRevocacion;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -13,11 +15,14 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Base64;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -51,10 +56,13 @@ public class JwtConfig {
     }
 
     @Bean
-    JwtDecoder decodificadorJwt(RSAKey llaveJwt, PropiedadesMs01 propiedades) throws JOSEException {
+    JwtDecoder decodificadorJwt(RSAKey llaveJwt, PropiedadesMs01 propiedades, ListaRevocacion revocacion)
+            throws JOSEException {
         NimbusJwtDecoder decodificador = NimbusJwtDecoder.withPublicKey(llaveJwt.toRSAPublicKey()).build();
-        decodificador.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer(propiedades.jwt().emisor())));
+        // Firma, emisor y vigencia; luego la lista de revocación de db05 (logout y versión de sesión).
+        List<OAuth2TokenValidator<Jwt>> validadores = List.of(
+            JwtValidators.createDefaultWithIssuer(propiedades.jwt().emisor()), new ValidadorRevocacion(revocacion));
+        decodificador.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validadores));
         return decodificador;
     }
 

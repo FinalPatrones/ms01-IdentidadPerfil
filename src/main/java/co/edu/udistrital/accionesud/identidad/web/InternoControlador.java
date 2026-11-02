@@ -2,6 +2,8 @@ package co.edu.udistrital.accionesud.identidad.web;
 
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
+import co.edu.udistrital.accionesud.identidad.web.dto.OperacionesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaDatosBroker;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -22,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternoControlador {
 
     private final DatosBrokerServicio servicio;
+    private final PreferenciasServicio preferencias;
 
-    public InternoControlador(DatosBrokerServicio servicio) {
+    public InternoControlador(DatosBrokerServicio servicio, PreferenciasServicio preferencias) {
         this.servicio = servicio;
+        this.preferencias = preferencias;
     }
 
     /** Datos para abrir la cuenta en el bróker (ms05, S3-06). 404 si no existen. */
@@ -36,5 +40,16 @@ public class InternoControlador {
     @GetMapping("/usuarios/{id}/datos-broker")
     public RespuestaDatosBroker datosBroker(@PathVariable UUID id) {
         return RespuestaDatosBroker.de(servicio.obtener(id));
+    }
+
+    /** Tipo de orden por defecto, límite diario y doble autorización (ms04, HU-14 CA2 · HU-32). */
+    @Operation(summary = "Preferencias de operación de un usuario (ms04)",
+        description = "Las predeterminadas si el usuario nunca las guardó (MERCADO, sin límite, sin doble "
+            + "autorización).")
+    @ApiResponse(responseCode = "200", description = "Preferencias")
+    @ApiResponse(responseCode = "404", description = "El usuario no existe")
+    @GetMapping("/usuarios/{id}/preferencias/operaciones")
+    public OperacionesDto preferenciasOperacion(@PathVariable UUID id) {
+        return OperacionesDto.de(preferencias.operaciones(id));
     }
 }

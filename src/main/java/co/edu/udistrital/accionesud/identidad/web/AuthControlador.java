@@ -2,16 +2,21 @@ package co.edu.udistrital.accionesud.identidad.web;
 
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
+import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionInvalidaException;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaRegistro;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudLoginDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudReenvioDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudRegistroDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudRestablecerDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudVerificacionMfaDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -22,7 +27,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -56,13 +63,20 @@ public class AuthControlador {
     private final RegistroServicio registro;
     private final VerificacionContactoServicio verificacion;
     private final AutenticacionServicio autenticacion;
+    private final SesionServicio sesiones;
+    private final ContrasenaServicio contrasenas;
+    private final CookieSesion cookie;
 
     public AuthControlador(
             RegistroServicio registro, VerificacionContactoServicio verificacion,
-            AutenticacionServicio autenticacion) {
+            AutenticacionServicio autenticacion, SesionServicio sesiones, ContrasenaServicio contrasenas,
+            CookieSesion cookie) {
         this.registro = registro;
         this.verificacion = verificacion;
         this.autenticacion = autenticacion;
+        this.sesiones = sesiones;
+        this.contrasenas = contrasenas;
+        this.cookie = cookie;
     }
 
     /**
@@ -84,9 +98,8 @@ public class AuthControlador {
     public RespuestaRegistro registrar(
             @Valid @RequestBody SolicitudRegistroDto cuerpo,
             @Parameter(description = "IP del cliente; la pone inf01 y queda en la firma del acuerdo")
-            @RequestHeader(name = "X-Real-IP", required = false) String ipReal, HttpServletRequest peticion) {
-        String ip = ipReal == null || ipReal.isBlank() ? peticion.getRemoteAddr() : ipReal.trim();
-        Usuario usuario = registro.registrar(cuerpo.aSolicitud(), ip);
+            @RequestHeader(name = IpCliente.CABECERA, required = false) String ipReal, HttpServletRequest peticion) {
+        Usuario usuario = registro.registrar(cuerpo.aSolicitud(), IpCliente.de(ipReal, peticion));
         return RespuestaRegistro.de(usuario, verificacion.iniciar(usuario));
     }
 
@@ -115,25 +128,103 @@ public class AuthControlador {
 
     /** 202: la contraseña es correcta y el código va en camino; aún no hay token. */
     @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Iniciar sesión (paso 1: contraseña)",
-        description = "Valida la contraseña y envía el código MFA. Aún no entrega token.")
+        description = "Valida la contraseña y envía el código MFA. Aún no entrega token. Cada contraseña fallida "
+            + "cuenta por correo y por IP; al llegar al máximo el login se bloquea un rato (429 con Retry-After).")
     @ApiResponse(responseCode = "202", description = "Código enviado")
     @ApiResponse(responseCode = "401", description = "Correo o contraseña incorrectos (mismo mensaje en ambos casos)")
-    @ApiResponse(responseCode = "403", description = "Cuenta sin verificar")
+    @ApiResponse(responseCode = "403", description = "Cuenta sin verificar o inactiva")
+    @ApiResponse(responseCode = "429", description = "Demasiados intentos fallidos; ver Retry-After")
     @ApiResponse(responseCode = "503", description = "ms08 no pudo enviar el código")
     @PostMapping("/login")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public DesafioMfa iniciarSesion(@Valid @RequestBody SolicitudLoginDto cuerpo) {
-        return autenticacion.iniciarSesion(cuerpo.correo(), cuerpo.contrasena());
+    public DesafioMfa iniciarSesion(
+            @Valid @RequestBody SolicitudLoginDto cuerpo,
+            @Parameter(hidden = true) @RequestHeader(name = IpCliente.CABECERA, required = false) String ipReal,
+            HttpServletRequest peticion) {
+        return autenticacion.iniciarSesion(cuerpo.correo(), cuerpo.contrasena(), IpCliente.de(ipReal, peticion));
     }
 
     @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Iniciar sesión (paso 2: código MFA)",
-        description = "Entrega el access token (JWT RS256).")
-    @ApiResponse(responseCode = "200", description = "Token emitido")
+        description = "Entrega el access token (JWT RS256) en el cuerpo y el refresh token en la cookie HttpOnly "
+            + "ud_refresh (Path /api/auth, SameSite=Strict).")
+    @ApiResponse(responseCode = "200", description = "Sesión abierta")
     @ApiResponse(responseCode = "401", description = "Código incorrecto (`intentosRestantes`), vencido o ya usado")
-    @ApiResponse(responseCode = "429", description = "Se agotaron los intentos; iniciar sesión de nuevo")
+    @ApiResponse(responseCode = "429", description = "Se agotaron los intentos; el login queda bloqueado un rato")
     @PostMapping("/mfa/verificar")
-    public TokenAcceso verificarMfa(@Valid @RequestBody SolicitudVerificacionMfaDto cuerpo) {
-        return autenticacion.verificarMfa(cuerpo.correo(), cuerpo.codigo());
+    public ResponseEntity<TokenAcceso> verificarMfa(@Valid @RequestBody SolicitudVerificacionMfaDto cuerpo) {
+        return conSesion(autenticacion.verificarMfa(cuerpo.correo(), cuerpo.codigo()));
+    }
+
+    /** 202 siempre que no haya límite: no revela si el correo tiene un login en curso. */
+    @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Reenviar el código MFA",
+        description = "Solo si hay un login en curso. Exige 60 s entre envíos y un máximo por ventana (HU-10 CA3).")
+    @ApiResponse(responseCode = "202", description = "Si hay un login en curso, el código nuevo va en camino")
+    @ApiResponse(responseCode = "429", description = "Muy pronto (Retry-After) o límite de envíos de la ventana")
+    @ApiResponse(responseCode = "503", description = "ms08 no pudo enviar el código")
+    @PostMapping("/mfa/reenviar")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void reenviarCodigoMfa(@Valid @RequestBody SolicitudReenvioDto cuerpo) {
+        autenticacion.reenviarCodigo(cuerpo.correo());
+    }
+
+    @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Refrescar la sesión",
+        description = "Lee el refresh token de la cookie ud_refresh, lo rota (un solo uso) y entrega un access "
+            + "token nuevo con los roles, el estado y el premium actuales. Presentar un refresh token ya rotado "
+            + "revoca todas las sesiones del usuario.")
+    @ApiResponse(responseCode = "200", description = "Access token nuevo; la cookie trae el refresh token nuevo")
+    @ApiResponse(responseCode = "401", description = "Sin cookie, vencida, revocada o reutilizada (la cookie se borra)")
+    @PostMapping("/token/refrescar")
+    public ResponseEntity<?> refrescar(HttpServletRequest peticion) {
+        try {
+            return conSesion(sesiones.refrescar(cookie.leer(peticion)));
+        } catch (SesionInvalidaException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.SET_COOKIE, cookie.borrar().toString())
+                .body(ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage()));
+        }
+    }
+
+    @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Cerrar sesión",
+        description = "Revoca el access token presentado (jwt:deny en db05) y el refresh token de la cookie. "
+            + "Detrás de inf01 el token puede seguir aceptándose hasta 30 s por la caché de auth_request.",
+        security = @SecurityRequirement(name = OpenApiConfig.JWT))
+    @ApiResponse(responseCode = "204", description = "Sesión cerrada; la cookie se borra")
+    @ApiResponse(responseCode = "401", description = "Sin token o token inválido")
+    @PostMapping("/logout")
+    public ResponseEntity<Void> cerrarSesion(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token, HttpServletRequest peticion) {
+        sesiones.cerrar(token, cookie.leer(peticion));
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie.borrar().toString()).build();
+    }
+
+    @Operation(tags = OpenApiConfig.TAG_CONTRASENA, summary = "Pedir el código de recuperación",
+        description = "Envía un código de un solo uso al canal del MFA. Responde 202 exista o no el correo "
+            + "(HU-11 CA1). También sirve para que un usuario interno defina su primera contraseña.")
+    @ApiResponse(responseCode = "202", description = "Si la cuenta existe, el código va en camino")
+    @ApiResponse(responseCode = "429", description = "Muy pronto (Retry-After) o límite de envíos de la ventana")
+    @ApiResponse(responseCode = "503", description = "ms08 no pudo enviar el código")
+    @PostMapping("/contrasena/recuperar")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void recuperarContrasena(@Valid @RequestBody SolicitudReenvioDto cuerpo) {
+        contrasenas.solicitar(cuerpo.correo());
+    }
+
+    @Operation(tags = OpenApiConfig.TAG_CONTRASENA, summary = "Restablecer la contraseña con el código",
+        description = "Cambia la contraseña, cierra todas las sesiones (HU-11 CA2) y levanta el bloqueo del login.")
+    @ApiResponse(responseCode = "204", description = "Contraseña cambiada")
+    @ApiResponse(responseCode = "400", description = "Contraseña nueva inválida: `errores` por campo")
+    @ApiResponse(responseCode = "401", description = "Código incorrecto (`intentosRestantes`), vencido o ya usado")
+    @ApiResponse(responseCode = "429", description = "Se agotaron los intentos; pedir un código nuevo")
+    @PostMapping("/contrasena/restablecer")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void restablecerContrasena(@Valid @RequestBody SolicitudRestablecerDto cuerpo) {
+        contrasenas.restablecer(cuerpo.correo(), cuerpo.codigo(), cuerpo.contrasenaNueva());
+    }
+
+    private ResponseEntity<TokenAcceso> conSesion(SesionEmitida sesion) {
+        return ResponseEntity.ok()
+            .header(HttpHeaders.SET_COOKIE, cookie.crear(sesion.refresh(), sesion.duracionRefresh()).toString())
+            .body(sesion.acceso());
     }
 
     /**
@@ -145,7 +236,7 @@ public class AuthControlador {
         description = "Subpetición de inf01; no se publica en /api. Devuelve el usuario en cabeceras X-Usuario-*.",
         security = @SecurityRequirement(name = OpenApiConfig.JWT))
     @ApiResponse(responseCode = "204", description = "Token válido")
-    @ApiResponse(responseCode = "401", description = "Falta, venció, está alterado o es de otro emisor")
+    @ApiResponse(responseCode = "401", description = "Falta, venció, está alterado, es de otro emisor o fue revocado")
     @GetMapping("/verificar")
     public ResponseEntity<Void> verificar(@Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
         List<String> roles = token.getClaimAsStringList(EmisorTokens.CLAIM_ROLES);
@@ -153,6 +244,8 @@ public class AuthControlador {
             .header("X-Usuario-Id", token.getSubject())
             .header("X-Usuario-Roles", roles == null ? "" : String.join(",", roles))
             .header("X-Usuario-Estado", token.getClaimAsString(EmisorTokens.CLAIM_ESTADO))
+            .header("X-Usuario-Premium", String.valueOf(Boolean.TRUE.equals(
+                token.getClaimAsBoolean(EmisorTokens.CLAIM_PREMIUM))))
             .build();
     }
 }

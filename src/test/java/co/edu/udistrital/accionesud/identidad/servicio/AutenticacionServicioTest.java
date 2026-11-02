@@ -12,8 +12,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
+import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
 import co.edu.udistrital.accionesud.identidad.mfa.AlmacenMfa;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaInvalidoException;
@@ -24,6 +24,10 @@ import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
+import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException;
+import co.edu.udistrital.accionesud.identidad.sesion.LimitesAcceso;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -38,7 +42,8 @@ class AutenticacionServicioTest {
     private CodigosMfa codigos;
     private AlmacenMfa almacen;
     private EnvioMfa envio;
-    private EmisorTokens emisor;
+    private SesionServicio sesiones;
+    private LimitesAcceso limites;
     private AutenticacionServicio servicio;
     private Usuario ana;
 
@@ -50,9 +55,11 @@ class AutenticacionServicioTest {
         codigos = new CodigosMfa(Fixtures.propiedades("pimienta"));
         almacen = mock(AlmacenMfa.class);
         envio = mock(EnvioMfa.class);
-        emisor = mock(EmisorTokens.class);
+        sesiones = mock(SesionServicio.class);
+        limites = mock(LimitesAcceso.class);
         servicio = new AutenticacionServicio(
-            usuarios, codificador, codigos, almacen, envio, emisor, Fixtures.propiedades());
+            usuarios, codificador, codigos, almacen, envio, sesiones, limites, Fixtures.propiedades(),
+            Fixtures.propiedadesRegistro());
         ana = Fixtures.usuario("Secreta123");
         when(usuarios.findByCorreo("ana@ejemplo.com")).thenReturn(Optional.of(ana));
     }
@@ -65,7 +72,7 @@ class AutenticacionServicioTest {
             return null;
         }).when(envio).enviarCodigo(eq(Fixtures.TELEFONO), anyString());
 
-        DesafioMfa desafio = servicio.iniciarSesion(" ANA@ejemplo.com", "Secreta123");
+        DesafioMfa desafio = servicio.iniciarSesion(" ANA@ejemplo.com", "Secreta123", Fixtures.IP);
 
         assertThat(desafio).isEqualTo(new DesafioMfa("sms", "+57******4567", 300));
         String hashEsperado = codigos.hash(ana.getId(), codigoEnviado.get());
@@ -76,20 +83,21 @@ class AutenticacionServicioTest {
     @SuppressWarnings("deprecation")
     void elDesafioInformaElCanalConfigurado() {
         AutenticacionServicio porWhatsapp = new AutenticacionServicio(
-            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, emisor,
-            Fixtures.propiedades("pimienta", "whatsapp"));
+            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, sesiones, limites,
+            Fixtures.propiedades("pimienta", "whatsapp"), Fixtures.propiedadesRegistro());
 
-        assertThat(porWhatsapp.iniciarSesion("ana@ejemplo.com", "Secreta123").canal()).isEqualTo("whatsapp");
+        assertThat(porWhatsapp.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).canal())
+            .isEqualTo("whatsapp");
     }
 
     @Test
     @SuppressWarnings("deprecation")
     void porCorreoEnviaElCodigoALaDireccionDelUsuario() {
         AutenticacionServicio porCorreo = new AutenticacionServicio(
-            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, emisor,
-            Fixtures.propiedades("pimienta", "correo"));
+            usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, sesiones, limites,
+            Fixtures.propiedades("pimienta", "correo"), Fixtures.propiedadesRegistro());
 
-        DesafioMfa desafio = porCorreo.iniciarSesion("ana@ejemplo.com", "Secreta123");
+        DesafioMfa desafio = porCorreo.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
 
         assertThat(desafio).isEqualTo(new DesafioMfa("correo", "an***@ejemplo.com", 300));
         verify(envio).enviarCodigo(eq("ana@ejemplo.com"), anyString());
@@ -97,7 +105,7 @@ class AutenticacionServicioTest {
 
     @Test
     void contrasenaIncorrectaNoEnviaCodigo() {
-        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Otra12345"))
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Otra12345", Fixtures.IP))
             .isInstanceOf(CredencialesInvalidasException.class);
         verify(envio, never()).enviarCodigo(anyString(), anyString());
         verify(almacen, never()).guardar(any(), anyString(), any());
@@ -108,9 +116,10 @@ class AutenticacionServicioTest {
         PasswordEncoder espia = mock(PasswordEncoder.class);
         when(espia.encode(anyString())).thenReturn("relleno");
         AutenticacionServicio conEspia = new AutenticacionServicio(
-            usuarios, espia, codigos, almacen, envio, emisor, Fixtures.propiedades());
+            usuarios, espia, codigos, almacen, envio, sesiones, limites, Fixtures.propiedades(),
+            Fixtures.propiedadesRegistro());
 
-        assertThatThrownBy(() -> conEspia.iniciarSesion("nadie@ejemplo.com", "Secreta123"))
+        assertThatThrownBy(() -> conEspia.iniciarSesion("nadie@ejemplo.com", "Secreta123", Fixtures.IP))
             .isInstanceOf(CredencialesInvalidasException.class)
             .hasMessage("Correo o contraseña incorrectos");
         // Compara contra el hash de relleno para gastar el mismo tiempo.
@@ -121,18 +130,18 @@ class AutenticacionServicioTest {
     void siMs08FallaSeBorraElCodigoYSePropagaElError() {
         doThrow(new EnvioMfaException("caído", null)).when(envio).enviarCodigo(anyString(), anyString());
 
-        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123"))
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP))
             .isInstanceOf(EnvioMfaException.class);
         verify(almacen).eliminar(ana.getId());
     }
 
     @Test
-    void codigoCorrectoEmiteElTokenYLoConsume() {
+    void codigoCorrectoAbreLaSesionYLoConsume() {
         when(almacen.obtener(ana.getId())).thenReturn(Optional.of(codigos.hash(ana.getId(), "654321")));
-        TokenAcceso token = new TokenAcceso("jwt", "Bearer", 900);
-        when(emisor.emitir(ana)).thenReturn(token);
+        SesionEmitida sesion = new SesionEmitida(new TokenAcceso("jwt", "Bearer", 900), "refresh", Duration.ofDays(7));
+        when(sesiones.iniciar(ana)).thenReturn(sesion);
 
-        assertThat(servicio.verificarMfa("ana@ejemplo.com", "654321")).isEqualTo(token);
+        assertThat(servicio.verificarMfa("ana@ejemplo.com", "654321")).isEqualTo(sesion);
         verify(almacen).eliminar(ana.getId());
     }
 
@@ -159,17 +168,87 @@ class AutenticacionServicioTest {
             .isInstanceOfSatisfying(CodigoMfaInvalidoException.class,
                 e -> assertThat(e.getIntentosRestantes()).isEqualTo(3));
         verify(almacen, never()).eliminar(ana.getId());
-        verify(emisor, never()).emitir(any());
+        verify(sesiones, never()).iniciar(any());
     }
 
     @Test
-    void alAgotarLosIntentosSeInvalidaElCodigo() {
+    void alAgotarLosIntentosSeInvalidaElCodigoYSeBloqueaElLogin() {
         when(almacen.obtener(ana.getId())).thenReturn(Optional.of(codigos.hash(ana.getId(), "654321")));
         when(almacen.registrarIntentoFallido(ana.getId())).thenReturn(5L);
 
         assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "000000"))
             .isInstanceOf(IntentosMfaAgotadosException.class);
         verify(almacen).eliminar(ana.getId());
+        verify(limites).bloquear("ana@ejemplo.com");
+    }
+
+    @Test
+    void contrasenaIncorrectaSumaUnFalloYLaCorrectaLosLimpia() {
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Otra12345", Fixtures.IP))
+            .isInstanceOf(CredencialesInvalidasException.class);
+        verify(limites).registrarFalloLogin("ana@ejemplo.com", Fixtures.IP);
+
+        servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
+        verify(limites).loginCorrecto("ana@ejemplo.com");
+    }
+
+    @Test
+    void unLoginBloqueadoNoMiraLaContrasena() {
+        doThrow(new DemasiadosIntentosException("bloqueado", Duration.ofMinutes(10)))
+            .when(limites).comprobarLogin("ana@ejemplo.com", Fixtures.IP);
+
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP))
+            .isInstanceOf(DemasiadosIntentosException.class);
+        verify(usuarios, never()).findByCorreo(anyString());
+        verify(envio, never()).enviarCodigo(anyString(), anyString());
+    }
+
+    @Test
+    void unaCuentaInactivaNoRecibeCodigoNiToken() {
+        ana.cambiarEstado(EstadoUsuario.INACTIVO, Fixtures.AHORA);
+
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP))
+            .isInstanceOf(CuentaInactivaException.class);
+        assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "654321"))
+            .isInstanceOf(CodigoMfaVencidoException.class);
+        verify(envio, never()).enviarCodigo(anyString(), anyString());
+    }
+
+    @Test
+    void unaCuentaRestringidaSiEntra() {
+        ana.cambiarEstado(EstadoUsuario.OPERACIONES_RESTRINGIDAS, Fixtures.AHORA);
+
+        assertThat(servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).canal()).isEqualTo("sms");
+    }
+
+    @Test
+    void reenviarSinLoginEnCursoNoHaceNada() {
+        when(almacen.obtener(ana.getId())).thenReturn(Optional.empty());
+
+        assertThat(servicio.reenviarCodigo("ana@ejemplo.com")).isEmpty();
+        assertThat(servicio.reenviarCodigo("nadie@ejemplo.com")).isEmpty();
+        verify(envio, never()).enviarCodigo(anyString(), anyString());
+        verify(limites, never()).esperarEntreEnvios(anyString(), anyString());
+    }
+
+    @Test
+    void reenviarConLoginEnCursoRespetaLaEsperaYEnviaOtroCodigo() {
+        when(almacen.obtener(ana.getId())).thenReturn(Optional.of("hash"));
+        when(almacen.registrarEnvio(ana.getId(), Duration.ofMinutes(15))).thenReturn(1L);
+
+        assertThat(servicio.reenviarCodigo("ana@ejemplo.com")).contains(new DesafioMfa("sms", "+57******4567", 300));
+        verify(limites).esperarEntreEnvios("mfa", ana.getId().toString());
+        verify(envio).enviarCodigo(eq(Fixtures.TELEFONO), anyString());
+    }
+
+    @Test
+    void reenviarMasDeLaCuentaDeLaVentanaDa429() {
+        when(almacen.obtener(ana.getId())).thenReturn(Optional.of("hash"));
+        when(almacen.registrarEnvio(ana.getId(), Duration.ofMinutes(15))).thenReturn(6L);
+
+        assertThatThrownBy(() -> servicio.reenviarCodigo("ana@ejemplo.com"))
+            .isInstanceOf(EnviosAgotadosException.class);
+        verify(envio, never()).enviarCodigo(anyString(), anyString());
     }
 
     @Test
@@ -177,7 +256,7 @@ class AutenticacionServicioTest {
         Usuario pendiente = Fixtures.usuarioPendiente("Secreta123");
         when(usuarios.findByCorreo("ana@ejemplo.com")).thenReturn(Optional.of(pendiente));
 
-        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123"))
+        assertThatThrownBy(() -> servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP))
             .isInstanceOf(CuentaSinVerificarException.class);
         verify(envio, never()).enviarCodigo(anyString(), anyString());
     }
@@ -190,7 +269,7 @@ class AutenticacionServicioTest {
 
         assertThatThrownBy(() -> servicio.verificarMfa("ana@ejemplo.com", "654321"))
             .isInstanceOf(CodigoMfaVencidoException.class);
-        verify(emisor, never()).emitir(any());
+        verify(sesiones, never()).iniciar(any());
     }
 
     @Test
