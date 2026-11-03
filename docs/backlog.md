@@ -34,6 +34,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [x] 25-oct · JWT RS256, `GET /.well-known/jwks.json` y `GET /auth/verificar` para `auth_request`.
 - [x] 25-oct · Checkstyle + PMD + JaCoCo en `mvn verify`; colección Postman.
 - [x] 25-oct · `Makefile` (`make calidad`) y `.github/workflows/calidad.yml` en los PR hacia `main`.
+- [x] 02-nov · Correcciones de SonarQube: `UPDATE` de V3 con `WHERE`, `SecureRandom` reutilizado en `AdministradorInicial` y `@Bean(RECUPERACION)` sin `@Qualifier` (apunte `2026-11-02-correcciones-sonarqube.md`).
 
 ## Pendiente
 

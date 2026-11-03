@@ -30,6 +30,7 @@ public class AdministradorInicial implements ApplicationRunner {
 
     private static final Logger LOG = LoggerFactory.getLogger(AdministradorInicial.class);
     private static final String TELEFONO_E164 = "^\\+[1-9]\\d{7,14}$";
+    private static final SecureRandom ALEATORIO = new SecureRandom();
 
     private final UsuarioRepositorio usuarios;
     private final PasswordEncoder codificador;
@@ -72,7 +73,7 @@ public class AdministradorInicial implements ApplicationRunner {
             return;
         }
         byte[] bytes = new byte[32];
-        new SecureRandom().nextBytes(bytes);
+        ALEATORIO.nextBytes(bytes);
         Usuario administrador = Usuario.nuevoInterno(
             propiedades.correo(), valor(propiedades.nombre(), "Administrador"),
             valor(propiedades.apellido(), "Acciones UD"), telefono, EnumSet.of(Rol.ADMINISTRADOR),

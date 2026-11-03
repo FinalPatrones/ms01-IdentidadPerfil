@@ -1,6 +1,5 @@
 package co.edu.udistrital.accionesud.identidad.mfa;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -15,8 +14,7 @@ public class AlmacenesConfig {
 
     public static final String RECUPERACION = "recuperacion";
 
-    @Bean
-    @Qualifier(RECUPERACION)
+    @Bean(RECUPERACION)
     AlmacenMfa almacenRecuperacion(StringRedisTemplate redis) {
         return new RedisAlmacenMfa(redis, RECUPERACION);
     }

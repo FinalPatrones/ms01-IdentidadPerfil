@@ -18,7 +18,7 @@ ALTER TABLE usuario
     ADD COLUMN estado_cambiado_en         TIMESTAMPTZ,
     ADD COLUMN notificaciones_personalizadas BOOLEAN  NOT NULL DEFAULT FALSE;
 
-UPDATE usuario SET estado_cambiado_en = actualizado_en;
+UPDATE usuario SET estado_cambiado_en = actualizado_en WHERE estado_cambiado_en IS NULL;
 ALTER TABLE usuario ALTER COLUMN estado_cambiado_en SET NOT NULL;
 
 -- Refresh tokens rotativos: solo el SHA-256 del token. reemplazado_por encadena la
