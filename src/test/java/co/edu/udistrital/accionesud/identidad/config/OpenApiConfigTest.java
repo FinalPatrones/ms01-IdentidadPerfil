@@ -27,8 +27,10 @@ class OpenApiConfigTest {
     }
 
     @Test
-    void agrupaPorRegistroAutenticacionEInterno() {
+    void agrupaPorFrenteConElInternoAlFinal() {
         assertThat(documentacion.getTags()).extracting(Tag::getName).containsExactly(
-            OpenApiConfig.TAG_REGISTRO, OpenApiConfig.TAG_AUTENTICACION, OpenApiConfig.TAG_INTERNO);
+            OpenApiConfig.TAG_REGISTRO, OpenApiConfig.TAG_AUTENTICACION, OpenApiConfig.TAG_CONTRASENA,
+            OpenApiConfig.TAG_PERFIL, OpenApiConfig.TAG_PREFERENCIAS, OpenApiConfig.TAG_ADMINISTRACION,
+            OpenApiConfig.TAG_INTERNO);
     }
 }

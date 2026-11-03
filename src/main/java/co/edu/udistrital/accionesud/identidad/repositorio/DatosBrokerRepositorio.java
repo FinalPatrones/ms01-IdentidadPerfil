@@ -7,6 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface DatosBrokerRepositorio extends JpaRepository<DatosBroker, UUID> {
 
-    /** El número debe llegar sin espacios a los lados. */
-    boolean existsByTipoDocumentoAndNumeroDocumento(TipoDocumento tipoDocumento, String numeroDocumento);
+    /** La huella la calcula {@code CifradoDocumento.huella}. */
+    boolean existsByTipoDocumentoAndHuellaDocumento(TipoDocumento tipoDocumento, String huellaDocumento);
 }

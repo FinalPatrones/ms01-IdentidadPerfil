@@ -1,6 +1,8 @@
 package co.edu.udistrital.accionesud.identidad.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,12 +20,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
 import co.edu.udistrital.accionesud.identidad.PropiedadesMs01;
+import co.edu.udistrital.accionesud.identidad.PropiedadesSesion;
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.config.SeguridadConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
+import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
@@ -35,6 +39,9 @@ import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
+import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
+import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
@@ -48,12 +55,19 @@ import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio.Solicitu
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio.Verificacion;
+import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException;
+import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionInvalidaException;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,8 +81,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /** Capa web con la seguridad real (JWT firmado con la llave del contexto). */
 @WebMvcTest({AuthControlador.class, JwksControlador.class, InternoControlador.class, ManejadorErrores.class})
-@Import({SeguridadConfig.class, JwtConfig.class, EmisorTokens.class, OpenApiConfig.class})
-@EnableConfigurationProperties(PropiedadesMs01.class)
+@Import({SeguridadConfig.class, JwtConfig.class, EmisorTokens.class, OpenApiConfig.class, CookieSesion.class})
+@EnableConfigurationProperties({PropiedadesMs01.class, PropiedadesSesion.class})
 class AuthControladorTest {
 
     private static final String REGISTRO_VALIDO = """
@@ -83,6 +97,9 @@ class AuthControladorTest {
            "politicamenteExpuesto":false,"familiarExpuesto":false},
          "perfil":{"nivelExperiencia":"PRINCIPIANTE","interesesMercado":["NASDAQ"],"interesesSector":["TECNOLOGIA"]},
          "aceptaAcuerdoCliente":true}""";
+
+    private static final SesionEmitida SESION = new SesionEmitida(
+        new TokenAcceso("jwt", "Bearer", 900), "refresh-plano", Duration.ofDays(7));
 
     private static final Verificacion ENVIADA = new Verificacion("whatsapp", "+57******4567", 300, true);
 
@@ -103,6 +120,18 @@ class AuthControladorTest {
 
     @MockitoBean
     private DatosBrokerServicio datosBroker;
+
+    @MockitoBean
+    private SesionServicio sesiones;
+
+    @MockitoBean
+    private ContrasenaServicio contrasenas;
+
+    @MockitoBean
+    private PreferenciasServicio preferencias;
+
+    @MockitoBean
+    private ListaRevocacion revocacion;
 
     private static MockHttpServletRequestBuilder json(String ruta, String cuerpo) {
         return post(ruta).contentType(MediaType.APPLICATION_JSON).content(cuerpo);
@@ -234,7 +263,8 @@ class AuthControladorTest {
 
     @Test
     void loginDeUnaCuentaSinVerificarDa403() throws Exception {
-        when(autenticacion.iniciarSesion(anyString(), anyString())).thenThrow(new CuentaSinVerificarException());
+        when(autenticacion.iniciarSesion(anyString(), anyString(), anyString()))
+            .thenThrow(new CuentaSinVerificarException());
 
         mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"Secreta123\"}"))
             .andExpect(status().isForbidden());
@@ -245,10 +275,13 @@ class AuthControladorTest {
         Usuario ana = Fixtures.usuario("$2a$hash");
         AceptacionAcuerdo firma = new AceptacionAcuerdo(
             ana.getId(), AceptacionAcuerdo.CLIENTE_ALPACA, "v1", Fixtures.AHORA, Fixtures.IP);
-        DatosBroker datos = new DatosBroker(ana.getId(), Fixtures.identificacion(LocalDate.of(1998, 4, 12)),
-            Fixtures.direccion(), new DatosBroker.Declaraciones(false, true, false, false),
-            EnumSet.of(OrigenFondos.AHORROS));
-        when(datosBroker.obtener(ana.getId())).thenReturn(new DatosParaBroker(ana, datos, List.of(firma)));
+        DatosBroker.Identificacion identificacion = Fixtures.identificacion(LocalDate.of(1998, 4, 12));
+        DatosBroker datos = new DatosBroker(ana.getId(), identificacion,
+            new DatosBroker.DocumentoProtegido("cifrado", "huella"), Fixtures.direccion(),
+            new DatosBroker.Declaraciones(false, true, false, false), EnumSet.of(OrigenFondos.AHORROS));
+        when(datosBroker.obtener(ana.getId())).thenReturn(new DatosParaBroker(
+            ana, datos, new DatosBroker.Identificacion(identificacion.tipoDocumento(), Fixtures.DOCUMENTO,
+                identificacion.fechaNacimiento(), "COL", "COL", "COL"), List.of(firma)));
 
         mvc.perform(get("/interno/usuarios/" + ana.getId() + "/datos-broker"))
             .andExpect(status().isOk())
@@ -293,7 +326,7 @@ class AuthControladorTest {
 
     @Test
     void loginCorrectoDa202ConElDesafio() throws Exception {
-        when(autenticacion.iniciarSesion("ana@ejemplo.com", "Secreta123"))
+        when(autenticacion.iniciarSesion(eq("ana@ejemplo.com"), eq("Secreta123"), eq(Fixtures.IP_LOCAL)))
             .thenReturn(new DesafioMfa("sms", "+57******4567", 300));
 
         mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"Secreta123\"}"))
@@ -305,7 +338,8 @@ class AuthControladorTest {
 
     @Test
     void loginIncorrectoDa401() throws Exception {
-        when(autenticacion.iniciarSesion(anyString(), anyString())).thenThrow(new CredencialesInvalidasException());
+        when(autenticacion.iniciarSesion(anyString(), anyString(), anyString()))
+            .thenThrow(new CredencialesInvalidasException());
 
         mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"x\"}"))
             .andExpect(status().isUnauthorized());
@@ -313,7 +347,7 @@ class AuthControladorTest {
 
     @Test
     void loginConMs08CaidoDa503() throws Exception {
-        when(autenticacion.iniciarSesion(anyString(), anyString()))
+        when(autenticacion.iniciarSesion(anyString(), anyString(), anyString()))
             .thenThrow(new EnvioMfaException("caído", new IllegalStateException("conexión rechazada")));
 
         mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"Secreta123\"}"))
@@ -321,15 +355,19 @@ class AuthControladorTest {
     }
 
     @Test
-    void verificarMfaCorrectoDa200ConElToken() throws Exception {
-        when(autenticacion.verificarMfa("ana@ejemplo.com", "123456"))
-            .thenReturn(new TokenAcceso("jwt", "Bearer", 900));
+    void verificarMfaCorrectoDa200ConElTokenYLaCookieDelRefresh() throws Exception {
+        when(autenticacion.verificarMfa("ana@ejemplo.com", "123456")).thenReturn(SESION);
 
         mvc.perform(json("/auth/mfa/verificar", "{\"correo\":\"ana@ejemplo.com\",\"codigo\":\"123456\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.accessToken").value("jwt"))
             .andExpect(jsonPath("$.tokenType").value("Bearer"))
-            .andExpect(jsonPath("$.expiraEn").value(900));
+            .andExpect(jsonPath("$.expiraEn").value(900))
+            .andExpect(jsonPath("$", not(hasKey("refresh"))))
+            .andExpect(header().string("Set-Cookie", allOf(
+                containsString("ud_refresh=refresh-plano"), containsString("HttpOnly"), containsString("Secure"),
+                containsString("SameSite=Strict"), containsString("Path=/api/auth"),
+                containsString("Max-Age=604800"))));
     }
 
     @Test
@@ -367,13 +405,14 @@ class AuthControladorTest {
     @Test
     void verificarTokenValidoDa204ConCabecerasDelUsuario() throws Exception {
         Usuario ana = Fixtures.usuario("hash");
-        String token = emisor.emitir(ana).accessToken();
+        String token = emisor.emitir(ana, true).accessToken();
 
         mvc.perform(get("/auth/verificar").header("Authorization", "Bearer " + token))
             .andExpect(status().isNoContent())
             .andExpect(header().string("X-Usuario-Id", ana.getId().toString()))
             .andExpect(header().string("X-Usuario-Roles", "INVERSIONISTA"))
-            .andExpect(header().string("X-Usuario-Estado", "ACTIVO"));
+            .andExpect(header().string("X-Usuario-Estado", "ACTIVO"))
+            .andExpect(header().string("X-Usuario-Premium", "true"));
     }
 
     @Test
@@ -392,5 +431,93 @@ class AuthControladorTest {
             .andExpect(jsonPath("$.keys[0].n").exists())
             .andExpect(jsonPath("$.keys[0].d").doesNotExist())
             .andExpect(jsonPath("$.keys[0].p").doesNotExist());
+    }
+
+    @Test
+    void refrescarLeeLaCookieYRotaLa() throws Exception {
+        when(sesiones.refrescar("valor-viejo")).thenReturn(SESION);
+
+        mvc.perform(post("/auth/token/refrescar").cookie(new Cookie("ud_refresh", "valor-viejo"))
+                // Un Bearer vencido en una ruta pública se ignora en lugar de dar 401.
+                .header("Authorization", "Bearer token.vencido.x"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").value("jwt"))
+            .andExpect(header().string("Set-Cookie", containsString("ud_refresh=refresh-plano")));
+    }
+
+    @Test
+    void refrescarInvalidoDa401YBorraLaCookie() throws Exception {
+        when(sesiones.refrescar(null)).thenThrow(new SesionInvalidaException());
+
+        mvc.perform(post("/auth/token/refrescar"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.detail").exists())
+            .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+    }
+
+    @Test
+    void logoutRevocaYBorraLaCookie() throws Exception {
+        Usuario ana = Fixtures.usuario("hash");
+        String token = emisor.emitir(ana, false).accessToken();
+
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + token)
+                .cookie(new Cookie("ud_refresh", "r")))
+            .andExpect(status().isNoContent())
+            .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+        verify(sesiones).cerrar(any(), eq("r"));
+        mvc.perform(post("/auth/logout")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void reenviarMfaDa202YConLimiteDa429ConRetryAfter() throws Exception {
+        mvc.perform(json("/auth/mfa/reenviar", "{\"correo\":\"ana@ejemplo.com\"}")).andExpect(status().isAccepted());
+
+        when(autenticacion.reenviarCodigo(anyString()))
+            .thenThrow(new DemasiadosIntentosException("Espere", Duration.ofMillis(300)));
+        mvc.perform(json("/auth/mfa/reenviar", "{\"correo\":\"ana@ejemplo.com\"}"))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(header().string("Retry-After", "1"))
+            .andExpect(jsonPath("$.reintentarEn").value(1));
+    }
+
+    @Test
+    void loginBloqueadoOInactivo() throws Exception {
+        when(autenticacion.iniciarSesion(anyString(), anyString(), anyString()))
+            .thenThrow(new DemasiadosIntentosException("Bloqueado", Duration.ofMinutes(15)))
+            .thenThrow(new CuentaInactivaException());
+
+        mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"x\"}"))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(header().string("Retry-After", "900"));
+        mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"x\"}"))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void recuperarYRestablecerLaContrasena() throws Exception {
+        mvc.perform(json("/auth/contrasena/recuperar", "{\"correo\":\"ana@ejemplo.com\"}"))
+            .andExpect(status().isAccepted());
+        verify(contrasenas).solicitar("ana@ejemplo.com");
+
+        mvc.perform(json("/auth/contrasena/restablecer",
+                "{\"correo\":\"ana@ejemplo.com\",\"codigo\":\"12\",\"contrasenaNueva\":\"sinnumeros\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errores.codigo").exists())
+            .andExpect(jsonPath("$.errores.contrasenaNueva").exists());
+        mvc.perform(json("/auth/contrasena/restablecer",
+                "{\"correo\":\"ana@ejemplo.com\",\"codigo\":\"123456\",\"contrasenaNueva\":\"Nueva12345abc\"}"))
+            .andExpect(status().isNoContent());
+        verify(contrasenas).restablecer("ana@ejemplo.com", "123456", "Nueva12345abc");
+    }
+
+    @Test
+    void preferenciasDeOperacionParaMs04SinToken() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(preferencias.operaciones(id)).thenReturn(PreferenciaOperacion.Valores.PREDETERMINADOS);
+
+        mvc.perform(get("/interno/usuarios/" + id + "/preferencias/operaciones"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.tipoOrdenDefecto").value("MERCADO"))
+            .andExpect(jsonPath("$.dobleAutorizacion").value(false));
     }
 }

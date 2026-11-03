@@ -2,7 +2,8 @@
 # (.github/workflows/calidad.yml).
 #   make calidad       javac -Werror + Checkstyle + PMD + pruebas + cobertura >= 80 %
 #   make lint          solo compilación y linters
-#   make integracion   colección Postman contra un ms01 y un ms08 (simulado) ya levantados
+#   make integracion   colección Postman contra un ms01 y un ms08 (simulado) ya levantados; ms01 con
+#                      MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com y MS01_REENVIO_ESPERA=3s (ver README)
 
 MS01_URL ?= http://localhost:8080
 MS08_URL ?= http://localhost:3000

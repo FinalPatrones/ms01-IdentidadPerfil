@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
+import co.edu.udistrital.accionesud.identidad.cifrado.CifradoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
@@ -23,6 +24,9 @@ import org.junit.jupiter.api.Test;
 
 class DatosBrokerServicioTest {
 
+    /** Llave fija para que lo cifrado en datosDe() se pueda descifrar en el servicio. */
+    static final CifradoDocumento CIFRADO = new CifradoDocumento("secreto-de-prueba", false);
+
     private UsuarioRepositorio usuarios;
     private DatosBrokerRepositorio datosBroker;
     private AceptacionAcuerdoRepositorio aceptaciones;
@@ -34,7 +38,7 @@ class DatosBrokerServicioTest {
         usuarios = mock(UsuarioRepositorio.class);
         datosBroker = mock(DatosBrokerRepositorio.class);
         aceptaciones = mock(AceptacionAcuerdoRepositorio.class);
-        servicio = new DatosBrokerServicio(usuarios, datosBroker, aceptaciones);
+        servicio = new DatosBrokerServicio(usuarios, datosBroker, aceptaciones, CIFRADO);
         ana = Fixtures.usuario("hash");
     }
 
@@ -52,6 +56,8 @@ class DatosBrokerServicioTest {
         assertThat(resultado.usuario()).isSameAs(ana);
         assertThat(resultado.datos()).isSameAs(datos);
         assertThat(resultado.acuerdos()).containsExactly(firma);
+        assertThat(resultado.identificacion().numeroDocumento()).isEqualTo(Fixtures.DOCUMENTO);
+        assertThat(datos.getNumeroDocumentoCifrado()).doesNotContain(Fixtures.DOCUMENTO);
         assertThat(resultado.toString()).doesNotContain(Fixtures.DOCUMENTO);
     }
 
@@ -64,7 +70,10 @@ class DatosBrokerServicioTest {
     }
 
     static DatosBroker datosDe(Usuario usuario) {
-        return new DatosBroker(usuario.getId(), Fixtures.identificacion(LocalDate.of(1998, 4, 12)),
+        DatosBroker.Identificacion identificacion = Fixtures.identificacion(LocalDate.of(1998, 4, 12));
+        return new DatosBroker(usuario.getId(), identificacion,
+            new DatosBroker.DocumentoProtegido(CIFRADO.cifrar(identificacion.numeroDocumento()),
+                CIFRADO.huella(identificacion.tipoDocumento(), identificacion.numeroDocumento())),
             Fixtures.direccion(), new DatosBroker.Declaraciones(false, true, false, false),
             EnumSet.of(OrigenFondos.AHORROS));
     }

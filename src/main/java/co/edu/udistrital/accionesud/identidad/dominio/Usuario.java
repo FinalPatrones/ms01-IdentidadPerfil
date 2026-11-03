@@ -56,6 +56,17 @@ public class Usuario {
     @Column(name = "actualizado_en", nullable = false)
     private Instant actualizadoEn;
 
+    @Column(name = "estado_cambiado_en", nullable = false)
+    private Instant estadoCambiadoEn;
+
+    /** Claim {@code sv} del access token; al subir, los tokens anteriores dejan de valer. */
+    @Column(name = "version_sesion", nullable = false)
+    private int versionSesion;
+
+    /** Falso: rigen las preferencias de notificación predeterminadas. */
+    @Column(name = "notificaciones_personalizadas", nullable = false)
+    private boolean notificacionesPersonalizadas;
+
     /** Requerido por JPA. */
     protected Usuario() {
     }
@@ -74,6 +85,20 @@ public class Usuario {
         usuario.roles = EnumSet.of(Rol.INVERSIONISTA);
         usuario.creadoEn = ahora;
         usuario.actualizadoEn = ahora;
+        usuario.estadoCambiadoEn = ahora;
+        return usuario;
+    }
+
+    /**
+     * Usuario interno creado por un administrador (S3-09 · HU-09). Nace ACTIVO con una
+     * contraseña que nadie conoce: la define con la recuperación de contraseña.
+     */
+    public static Usuario nuevoInterno(
+            String correo, String nombre, String apellido, String telefono, Set<Rol> roles,
+            String hashContrasena, Instant ahora) {
+        Usuario usuario = nuevoInversionista(correo, nombre, apellido, telefono, hashContrasena, ahora);
+        usuario.estado = EstadoUsuario.ACTIVO;
+        usuario.roles = EnumSet.copyOf(roles);
         return usuario;
     }
 
@@ -84,6 +109,53 @@ public class Usuario {
         }
         estado = EstadoUsuario.ACTIVO;
         actualizadoEn = ahora;
+        estadoCambiadoEn = ahora;
+    }
+
+    /**
+     * Cambia el estado (administración o eventos de ms09). Una cuenta pendiente de
+     * verificación solo se activa con su código.
+     *
+     * @return el estado anterior
+     */
+    public EstadoUsuario cambiarEstado(EstadoUsuario nuevo, Instant ahora) {
+        if (estado == EstadoUsuario.PENDIENTE_VERIFICACION || nuevo == EstadoUsuario.PENDIENTE_VERIFICACION) {
+            throw new IllegalStateException("Una cuenta pendiente de verificación no cambia de estado así");
+        }
+        EstadoUsuario anterior = estado;
+        estado = nuevo;
+        actualizadoEn = ahora;
+        estadoCambiadoEn = ahora;
+        return anterior;
+    }
+
+    /** Reemplaza los roles (HU-09 CA1); deben quedar uno o más. */
+    public void asignarRoles(Set<Rol> nuevos, Instant ahora) {
+        if (nuevos.isEmpty()) {
+            throw new IllegalArgumentException("El usuario debe tener al menos un rol");
+        }
+        roles = EnumSet.copyOf(nuevos);
+        actualizadoEn = ahora;
+    }
+
+    public void cambiarContrasena(String nuevoHash, Instant ahora) {
+        hashContrasena = nuevoHash;
+        actualizadoEn = ahora;
+    }
+
+    /** Invalida los access tokens emitidos hasta ahora (los que llevan una versión menor). */
+    public int revocarSesiones() {
+        versionSesion++;
+        return versionSesion;
+    }
+
+    public void marcarNotificacionesPersonalizadas(Instant ahora) {
+        notificacionesPersonalizadas = true;
+        actualizadoEn = ahora;
+    }
+
+    public boolean tieneRol(Rol rol) {
+        return roles.contains(rol);
     }
 
     public boolean pendienteDeVerificacion() {
@@ -128,5 +200,21 @@ public class Usuario {
 
     public Instant getCreadoEn() {
         return creadoEn;
+    }
+
+    public Instant getActualizadoEn() {
+        return actualizadoEn;
+    }
+
+    public Instant getEstadoCambiadoEn() {
+        return estadoCambiadoEn;
+    }
+
+    public int getVersionSesion() {
+        return versionSesion;
+    }
+
+    public boolean isNotificacionesPersonalizadas() {
+        return notificacionesPersonalizadas;
     }
 }

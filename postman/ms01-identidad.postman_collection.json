@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "ms01 Identidad y Perfil — integración",
-    "description": "Pruebas de integración de ms01: registro con datos del bróker y verificación del teléfono, datos internos para ms05, login con MFA (código enviado por ms08), emisión y verificación del JWT. Requiere ms01 con db01 (PostgreSQL) y db05 (Redis), y ms08 en modo simulado con ENVIOS_PRUEBA_HABILITADOS=true para leer el código del buzón.",
+    "description": "Pruebas de integración de ms01: registro con datos del bróker y verificación del contacto, datos internos para ms05 y ms04, login con MFA (código por ms08), sesión con refresh token rotativo en cookie HttpOnly, reuso y logout, recuperación de contraseña, perfil y preferencias, y administración de usuarios internos. Requiere ms01 con db01 (PostgreSQL) y db05 (Redis), ms08 en modo simulado con ENVIOS_PRUEBA_HABILITADOS=true y el administrador inicial (MS01_ADMIN_INICIAL_CORREO = adminCorreo del entorno). La espera entre envíos (MS01_REENVIO_ESPERA) debe ser de unos segundos para que la colección no espere 60 s.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -71,9 +71,9 @@
               "  pm.expect(d.openapi).to.match(/^3\\./);",
               "  pm.expect(d.info.title).to.include('ms01');",
               "});",
-              "pm.test('documenta los endpoints del registro, el login y el interno', () => {",
+              "pm.test('documenta todos los endpoints del contrato', () => {",
               "  ['/auth/registro', '/auth/registro/verificar', '/auth/registro/reenviar', '/auth/login',",
-              "   '/auth/mfa/verificar', '/interno/usuarios/{id}/datos-broker'].forEach((r) => pm.expect(d.paths).to.have.property(r));",
+              "   '/auth/mfa/verificar', '/auth/mfa/reenviar', '/auth/token/refrescar', '/auth/logout',\n   '/auth/contrasena/recuperar', '/auth/contrasena/restablecer', '/usuarios/me', '/usuarios/me/intereses',\n   '/usuarios/me/contrasena', '/usuarios/me/preferencias/notificaciones', '/usuarios/me/preferencias/visualizacion',\n   '/usuarios/me/preferencias/operaciones', '/admin/usuarios', '/admin/usuarios/{id}', '/admin/usuarios/{id}/roles',\n   '/admin/usuarios/{id}/estado', '/interno/usuarios/{id}/datos-broker',\n   '/interno/usuarios/{id}/preferencias/operaciones'].forEach((r) => pm.expect(d.paths).to.have.property(r));",
               "  pm.expect(d.components.securitySchemes.jwt.scheme).to.eql('bearer');",
               "});"
             ]
@@ -713,9 +713,9 @@
           "listen": "test",
           "script": {
             "exec": [
-              "pm.test('401 con 4 intentos restantes', () => {",
+              "pm.test('401 con 2 intentos restantes (HU-10 CA2: tres por código)', () => {",
               "  pm.response.to.have.status(401);",
-              "  pm.expect(pm.response.json().intentosRestantes).to.eql(4);",
+              "  pm.expect(pm.response.json().intentosRestantes).to.eql(2);",
               "});"
             ]
           }
@@ -898,7 +898,7 @@
           "listen": "prerequest",
           "script": {
             "exec": [
-              "// Nuevo login y 4 intentos fallidos; esta petición es el quinto.",
+              "// Nuevo login y 2 intentos fallidos; esta petición es el tercero (HU-10 CA2: tres intentos).",
               "const base = pm.variables.get('baseUrl');",
               "const cuerpo = (o) => ({ mode: 'raw', raw: JSON.stringify(o) });",
               "const cabeceras = { 'Content-Type': 'application/json' };",
@@ -909,7 +909,7 @@
               "    body: cuerpo({ correo, codigo: '000000' }) }, () => intentar(n - 1));",
               "};",
               "pm.sendRequest({ url: `${base}/auth/login`, method: 'POST', header: cabeceras,",
-              "  body: cuerpo({ correo, contrasena: pm.variables.get('contrasena') }) }, () => intentar(4));"
+              "  body: cuerpo({ correo, contrasena: pm.variables.get('contrasena') }) }, () => intentar(2));"
             ]
           }
         },
@@ -918,7 +918,7 @@
           "script": {
             "exec": [
               "// Si por azar 000000 fuera el código real, la prueba lo detecta como 200.",
-              "pm.test('429 al quinto intento', () => pm.response.to.have.status(429));"
+              "pm.test('429 al tercer intento', () => pm.response.to.have.status(429));"
             ]
           }
         }
@@ -946,6 +946,2162 @@
           "script": {
             "exec": [
               "pm.test('401: el código quedó invalidado', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login bloqueado tras agotar el MFA",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('429: el login quedó bloqueado un rato', () => {",
+              "  pm.response.to.have.status(429);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('Retry-After en segundos', () => pm.expect(Number(pm.response.headers.get('Retry-After'))).to.be.above(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recuperar contraseña de un correo inexistente",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/recuperar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"nadie+{{$timestamp}}@ejemplo.com\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 aunque no exista (no revela correos)', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recuperar contraseña",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/recuperar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 con el código en camino', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recuperar otra vez de inmediato",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/recuperar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('429: hay que esperar entre envíos (HU-10 CA3)', () => {",
+              "  pm.response.to.have.status(429);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código de recuperación",
+      "request": {
+        "method": "GET",
+        "url": "{{ms08Url}}/interno/envios/simulados?destino={{destinoQuery}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('destinoQuery', encodeURIComponent(pm.collectionVariables.get('correo') || pm.variables.get('correo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restablecer con código incorrecto",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/restablecer",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigoIncorrecto}}\",\n  \"contrasenaNueva\": \"{{contrasenaNueva}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 con intentos restantes', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('intentosRestantes', () => pm.expect(pm.response.json().intentosRestantes).to.be.above(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restablecer con contraseña débil",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/restablecer",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\",\n  \"contrasenaNueva\": \"corta\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('error en contrasenaNueva', () => pm.expect(pm.response.json().errores).to.have.property('contrasenaNueva'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restablecer contraseña",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/restablecer",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\",\n  \"contrasenaNueva\": \"{{contrasenaNueva}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204: contraseña cambiada y login desbloqueado', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login con la contraseña anterior",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: la anterior ya no sirve', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login con la contraseña nueva",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasenaNueva}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reenviar código MFA de inmediato",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/reenviar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('429: aún no pasa la espera entre envíos', () => {",
+              "  pm.response.to.have.status(429);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reenviar código MFA de un correo sin login en curso",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/reenviar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"nadie@ejemplo.com\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 sin revelar nada', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código MFA",
+      "request": {
+        "method": "GET",
+        "url": "{{ms08Url}}/interno/envios/simulados?destino={{destinoQuery}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('destinoQuery', encodeURIComponent(pm.collectionVariables.get('correo') || pm.variables.get('correo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA abre la sesión con la cookie del refresh",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con access token', () => pm.response.to.have.status(200));",
+              "// El refresh token llega en la cookie HttpOnly; se guarda para enviarlo a mano (Path=/api/auth, Secure).",
+              "const cookie = pm.response.headers.get('Set-Cookie') || '';",
+              "const valor = /ud_refresh=([^;]*)/.exec(cookie);",
+              "pm.test('cookie del refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth', () => {",
+              "  pm.expect(valor && valor[1]).to.have.length.above(20);",
+              "  ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth'].forEach((a) => pm.expect(cookie).to.include(a));",
+              "});",
+              "pm.collectionVariables.set('anaRefreshAnterior', pm.collectionVariables.get('anaRefresh'));",
+              "pm.collectionVariables.set('anaRefresh', valor[1]);",
+              "pm.collectionVariables.set('anaToken', pm.response.json().accessToken);",
+              "pm.test('el refresh token no va en el cuerpo', () => pm.expect(pm.response.json()).to.not.have.property('refresh'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verificar token: premium y versión de sesión",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));",
+              "pm.test('X-Usuario-Premium', () => pm.expect(pm.response.headers.get('X-Usuario-Premium')).to.eql('false'));",
+              "const carga = (t) => JSON.parse(Buffer.from(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());",
+              "pm.test('claims premium y sv', () => { const c = carga(pm.collectionVariables.get('anaToken')); pm.expect(c.premium).to.eql(false); pm.expect(c.sv).to.be.a('number'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Refrescar sin cookie",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 sin refresh token', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Refrescar con la cookie (y un Bearer vencido que se ignora)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{anaRefresh}}"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer token.vencido.ignorado"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con access token nuevo', () => pm.response.to.have.status(200));",
+              "// El refresh token llega en la cookie HttpOnly; se guarda para enviarlo a mano (Path=/api/auth, Secure).",
+              "const cookie = pm.response.headers.get('Set-Cookie') || '';",
+              "const valor = /ud_refresh=([^;]*)/.exec(cookie);",
+              "pm.test('cookie del refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth', () => {",
+              "  pm.expect(valor && valor[1]).to.have.length.above(20);",
+              "  ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth'].forEach((a) => pm.expect(cookie).to.include(a));",
+              "});",
+              "pm.collectionVariables.set('anaRefreshAnterior', pm.collectionVariables.get('anaRefresh'));",
+              "pm.collectionVariables.set('anaRefresh', valor[1]);",
+              "pm.collectionVariables.set('anaToken', pm.response.json().accessToken);",
+              "pm.test('el refresh token no va en el cuerpo', () => pm.expect(pm.response.json()).to.not.have.property('refresh'));",
+              "pm.test('el refresh rotó', () => pm.expect(pm.collectionVariables.get('anaRefresh')).to.not.eql(pm.collectionVariables.get('anaRefreshAnterior')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reusar el refresh ya rotado",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{anaRefreshAnterior}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: reuso detectado', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('borra la cookie', () => pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Max-Age=0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El refresh vigente también quedó revocado",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{anaRefresh}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: el reuso revoca todas las sesiones', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El access token anterior al reuso ya no vale",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: versión de sesión vieja', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login de nuevo",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasenaNueva}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código MFA del nuevo login",
+      "request": {
+        "method": "GET",
+        "url": "{{ms08Url}}/interno/envios/simulados?destino={{destinoQuery}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('destinoQuery', encodeURIComponent(pm.collectionVariables.get('correo') || pm.variables.get('correo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA del nuevo login",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con access token', () => pm.response.to.have.status(200));",
+              "// El refresh token llega en la cookie HttpOnly; se guarda para enviarlo a mano (Path=/api/auth, Secure).",
+              "const cookie = pm.response.headers.get('Set-Cookie') || '';",
+              "const valor = /ud_refresh=([^;]*)/.exec(cookie);",
+              "pm.test('cookie del refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth', () => {",
+              "  pm.expect(valor && valor[1]).to.have.length.above(20);",
+              "  ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth'].forEach((a) => pm.expect(cookie).to.include(a));",
+              "});",
+              "pm.collectionVariables.set('anaRefreshAnterior', pm.collectionVariables.get('anaRefresh'));",
+              "pm.collectionVariables.set('anaRefresh', valor[1]);",
+              "pm.collectionVariables.set('anaToken', pm.response.json().accessToken);",
+              "pm.test('el refresh token no va en el cuerpo', () => pm.expect(pm.response.json()).to.not.have.property('refresh'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mis datos",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('datos y perfil bursátil sin datos sensibles', () => {",
+              "  pm.expect(d.id).to.eql(pm.collectionVariables.get('usuarioId'));",
+              "  pm.expect(d.perfil.nivelExperiencia).to.eql('PRINCIPIANTE');",
+              "  pm.expect(d.perfil.interesesSector).to.eql(['TECNOLOGIA']);",
+              "  pm.expect(pm.response.text()).to.not.include('hash').and.not.include(pm.collectionVariables.get('documento'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mis datos sin token",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cambiar el nivel con un valor inválido",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/usuarios/me",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nivelExperiencia\": \"EXPERTO\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('error en nivelExperiencia', () => pm.expect(pm.response.json().errores).to.have.property('nivelExperiencia'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cambiar el nivel",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/usuarios/me",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nivelExperiencia\": \"AVANZADO\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('nivel nuevo', () => pm.expect(pm.response.json().perfil.nivelExperiencia).to.eql('AVANZADO'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Intereses inválidos",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/intereses",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"interesesMercado\": [\n    \"nyse\"\n  ],\n  \"interesesSector\": []\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('errores por campo', () => { const e = pm.response.json().errores; pm.expect(e).to.have.property('interesesMercado[0]'); pm.expect(e).to.have.property('interesesSector'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reemplazar intereses",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/intereses",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"interesesMercado\": [\n    \"NYSE\",\n    \"NASDAQ\"\n  ],\n  \"interesesSector\": [\n    \"SALUD\",\n    \"TECNOLOGIA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('intereses guardados', () => pm.expect(pm.response.json().interesesMercado).to.eql(['NASDAQ', 'NYSE']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Preferencias de notificación predeterminadas",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('todos los eventos por EMAIL', () => { pm.expect(d.personalizadas).to.eql(false); pm.expect(d.notificaciones).to.have.length(8); d.notificaciones.forEach((n) => pm.expect(n.canales).to.eql(['EMAIL'])); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notificaciones con un evento repetido",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificaciones\": [\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"EMAIL\"\n      ]\n    },\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"SMS\"\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('señala el repetido', () => pm.expect(pm.response.json().errores).to.have.property('notificaciones[1].evento'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notificaciones con un canal inválido",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificaciones\": [\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"TELEGRAM\"\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reemplazar preferencias de notificación",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificaciones\": [\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"EMAIL\",\n        \"WHATSAPP\"\n      ]\n    },\n    {\n      \"evento\": \"ALERTA_PRECIO\",\n      \"canales\": [\n        \"WHATSAPP\"\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('personalizadas y los omitidos sin canales', () => {",
+              "  pm.expect(d.personalizadas).to.eql(true);",
+              "  const por = Object.fromEntries(d.notificaciones.map((n) => [n.evento, n.canales]));",
+              "  pm.expect(por.ORDEN_EJECUTADA).to.eql(['EMAIL', 'WHATSAPP']);",
+              "  pm.expect(por.ALERTA_PRECIO).to.eql(['WHATSAPP']);",
+              "  pm.expect(por.RESUMEN_DIARIO).to.eql([]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Visualización predeterminada",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/visualizacion",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('GRAFICO por PESO', () => pm.expect(pm.response.json()).to.include({ tipoVista: 'GRAFICO', orden: 'PESO', ocultarMenorPeso: false }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Visualización incoherente",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/visualizacion",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tipoVista\": \"LISTA\",\n  \"orden\": \"VALOR\",\n  \"ocultarMenorPeso\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('falta el umbral', () => pm.expect(pm.response.json().errores).to.have.property('umbralPesoPct'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reemplazar visualización",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/visualizacion",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tipoVista\": \"LISTA\",\n  \"orden\": \"VALOR\",\n  \"ocultarMenorPeso\": true,\n  \"umbralPesoPct\": 2.5\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('guardada', () => pm.expect(pm.response.json()).to.include({ tipoVista: 'LISTA', umbralPesoPct: 2.5 }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Operación con umbral mayor que el límite",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/operaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tipoOrdenDefecto\": \"LIMITE\",\n  \"limiteDiarioUsd\": 1000,\n  \"dobleAutorizacion\": true,\n  \"umbralDobleAutUsd\": 5000\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('error en el umbral', () => pm.expect(pm.response.json().errores).to.have.property('umbralDobleAutUsd'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Operación fuera de rango",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/operaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tipoOrdenDefecto\": \"TRAILING\",\n  \"limiteDiarioUsd\": 0.001,\n  \"dobleAutorizacion\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('errores por campo', () => { const e = pm.response.json().errores; pm.expect(e).to.have.property('tipoOrdenDefecto'); pm.expect(e).to.have.property('limiteDiarioUsd'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reemplazar preferencias de operación",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/operaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tipoOrdenDefecto\": \"LIMITE\",\n  \"limiteDiarioUsd\": 5000.0,\n  \"dobleAutorizacion\": true,\n  \"umbralDobleAutUsd\": 1000.0\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Preferencias de operación para ms04 (interno)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/{{usuarioId}}/preferencias/operaciones",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 sin token (red backend)', () => pm.response.to.have.status(200));",
+              "pm.test('las que guardó el usuario', () => pm.expect(pm.response.json()).to.include({ tipoOrdenDefecto: 'LIMITE', limiteDiarioUsd: 5000, dobleAutorizacion: true, umbralDobleAutUsd: 1000 }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cambiar contraseña con la actual incorrecta",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/contrasena",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"contrasenaActual\": \"NoEsLaMia123\",\n  \"contrasenaNueva\": \"OtraClave12345\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('error en contrasenaActual', () => pm.expect(pm.response.json().errores).to.have.property('contrasenaActual'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Un inversionista no entra a la administración",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/usuarios",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403 (queda en la auditoría)', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recuperar la contraseña del administrador",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/recuperar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{adminCorreo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código del administrador",
+      "request": {
+        "method": "GET",
+        "url": "{{ms08Url}}/interno/envios/simulados?destino={{destinoQuery}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('destinoQuery', encodeURIComponent(pm.collectionVariables.get('adminCorreo') || pm.variables.get('adminCorreo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El administrador define su contraseña",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/contrasena/restablecer",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{adminCorreo}}\",\n  \"codigo\": \"{{codigo}}\",\n  \"contrasenaNueva\": \"{{adminContrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Login del administrador",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{adminCorreo}}\",\n  \"contrasena\": \"{{adminContrasena}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código MFA del administrador",
+      "request": {
+        "method": "GET",
+        "url": "{{ms08Url}}/interno/envios/simulados?destino={{destinoQuery}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('destinoQuery', encodeURIComponent(pm.collectionVariables.get('adminCorreo') || pm.variables.get('adminCorreo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const codigo = /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1];",
+              "pm.collectionVariables.set('codigo', codigo);",
+              "pm.collectionVariables.set('codigoIncorrecto', String((Number(codigo) + 1) % 1000000).padStart(6, '0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MFA del administrador",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/mfa/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{adminCorreo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con access token', () => pm.response.to.have.status(200));",
+              "// El refresh token llega en la cookie HttpOnly; se guarda para enviarlo a mano (Path=/api/auth, Secure).",
+              "const cookie = pm.response.headers.get('Set-Cookie') || '';",
+              "const valor = /ud_refresh=([^;]*)/.exec(cookie);",
+              "pm.test('cookie del refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth', () => {",
+              "  pm.expect(valor && valor[1]).to.have.length.above(20);",
+              "  ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth'].forEach((a) => pm.expect(cookie).to.include(a));",
+              "});",
+              "pm.collectionVariables.set('adminRefreshAnterior', pm.collectionVariables.get('adminRefresh'));",
+              "pm.collectionVariables.set('adminRefresh', valor[1]);",
+              "pm.collectionVariables.set('adminToken', pm.response.json().accessToken);",
+              "pm.test('el refresh token no va en el cuerpo', () => pm.expect(pm.response.json()).to.not.have.property('refresh'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Listar inversionistas por texto",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/usuarios?rol=INVERSIONISTA&texto={{correoQuery}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.variables.set('correoQuery', encodeURIComponent(pm.collectionVariables.get('correo')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('encuentra a Ana', () => { pm.expect(d.total).to.eql(1); pm.expect(d.contenido[0].id).to.eql(pm.collectionVariables.get('usuarioId')); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Listar con paginación inválida",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/usuarios?tamano=500",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('error en tamano', () => pm.expect(pm.response.json().errores).to.have.property('tamano'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Consultar un usuario inexistente",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/usuarios/00000000-0000-0000-0000-000000000000",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => {",
+              "  pm.response.to.have.status(404);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Consultar con un id que no es UUID",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/usuarios/no-es-uuid",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Crear comisionista sin certificación",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/usuarios",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Carla\",\n  \"apellido\": \"Ruiz\",\n  \"correo\": \"{{internoCorreo}}\",\n  \"telefono\": \"+573001112233\",\n  \"roles\": [\n    \"COMISIONISTA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('internoCorreo', `carla+${Date.now()}@ejemplo.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('pide la certificación', () => pm.expect(pm.response.json().errores).to.have.property('certificacion'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Crear un usuario con el rol INVERSIONISTA",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/usuarios",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Carla\",\n  \"apellido\": \"Ruiz\",\n  \"correo\": \"{{internoCorreo}}\",\n  \"telefono\": \"+573001112233\",\n  \"roles\": [\n    \"INVERSIONISTA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Crear comisionista",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/usuarios",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Carla\",\n  \"apellido\": \"Ruiz\",\n  \"correo\": \"{{internoCorreo}}\",\n  \"telefono\": \"+573001112233\",\n  \"roles\": [\n    \"COMISIONISTA\"\n  ],\n  \"certificacion\": {\n    \"numero\": \"AMV-2026-001234\",\n    \"entidad\": \"Autorregulador del Mercado de Valores\",\n    \"vigenteHasta\": \"2030-12-31\"\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json();",
+              "pm.test('activo, con su rol y su certificación', () => { pm.expect(d.estado).to.eql('ACTIVO'); pm.expect(d.roles).to.eql(['COMISIONISTA']); pm.expect(d.certificacion.numero).to.eql('AMV-2026-001234'); });",
+              "pm.collectionVariables.set('internoId', d.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Crear con un correo repetido",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/usuarios",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Carla\",\n  \"apellido\": \"Ruiz\",\n  \"correo\": \"{{internoCorreo}}\",\n  \"telefono\": \"+573001112233\",\n  \"roles\": [\n    \"JUNTA_DIRECTIVA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('409', () => {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Agregar un rol al comisionista",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{internoId}}/roles",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"roles\": [\n    \"COMISIONISTA\",\n    \"OFICIAL_CUMPLIMIENTO\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('roles nuevos', () => pm.expect(pm.response.json().roles).to.eql(['COMISIONISTA', 'OFICIAL_CUMPLIMIENTO']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Quitarle INVERSIONISTA a un inversionista",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{usuarioId}}/roles",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"roles\": [\n    \"JUNTA_DIRECTIVA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El administrador no se quita su rol",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{adminId}}/roles",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"roles\": [\n    \"JUNTA_DIRECTIVA\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const carga = (t) => JSON.parse(Buffer.from(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());",
+              "pm.collectionVariables.set('adminId', carga(pm.collectionVariables.get('adminToken')).sub);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('409', () => {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El administrador no se desactiva",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{adminId}}/estado",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"estado\": \"INACTIVO\",\n  \"motivo\": \"Prueba de la regla\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('409', () => {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Estado sin motivo",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{usuarioId}}/estado",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"estado\": \"INACTIVO\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});",
+              "pm.test('pide el motivo', () => pm.expect(pm.response.json().errores).to.have.property('motivo'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restringir a Ana",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{usuarioId}}/estado",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"estado\": \"OPERACIONES_RESTRINGIDAS\",\n  \"motivo\": \"Revisión de cumplimiento\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('restringida', () => pm.expect(pm.response.json().estado).to.eql('OPERACIONES_RESTRINGIDAS'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El token de Ana anterior a la restricción ya no vale",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401: hay que refrescar para ver el estado nuevo', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ana refresca y el token trae el estado nuevo",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{anaRefresh}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "// El refresh token llega en la cookie HttpOnly; se guarda para enviarlo a mano (Path=/api/auth, Secure).",
+              "const cookie = pm.response.headers.get('Set-Cookie') || '';",
+              "const valor = /ud_refresh=([^;]*)/.exec(cookie);",
+              "pm.test('cookie del refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth', () => {",
+              "  pm.expect(valor && valor[1]).to.have.length.above(20);",
+              "  ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth'].forEach((a) => pm.expect(cookie).to.include(a));",
+              "});",
+              "pm.collectionVariables.set('anaRefreshAnterior', pm.collectionVariables.get('anaRefresh'));",
+              "pm.collectionVariables.set('anaRefresh', valor[1]);",
+              "pm.collectionVariables.set('anaToken', pm.response.json().accessToken);",
+              "pm.test('el refresh token no va en el cuerpo', () => pm.expect(pm.response.json()).to.not.have.property('refresh'));",
+              "const carga = (t) => JSON.parse(Buffer.from(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());",
+              "pm.test('estado OPERACIONES_RESTRINGIDAS en el token (HU-09 CA1)', () => pm.expect(carga(pm.collectionVariables.get('anaToken')).estado).to.eql('OPERACIONES_RESTRINGIDAS'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Desactivar a Ana",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{usuarioId}}/estado",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"estado\": \"INACTIVO\",\n  \"motivo\": \"Cierre de la cuenta a pedido del cliente\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Una cuenta inactiva no refresca",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{anaRefresh}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Una cuenta inactiva no inicia sesión",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"contrasena\": \"{{contrasenaNueva}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reactivar a Ana",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/usuarios/{{usuarioId}}/estado",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"estado\": \"ACTIVO\",\n  \"motivo\": \"Reapertura de la cuenta\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('activa', () => pm.expect(pm.response.json().estado).to.eql('ACTIVO'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Logout del administrador",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/logout",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{adminRefresh}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));",
+              "pm.test('borra la cookie', () => pm.expect(pm.response.headers.get('Set-Cookie')).to.include('Max-Age=0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El token después del logout recibe 401",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/verificar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "El refresh después del logout recibe 401",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/token/refrescar",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ud_refresh={{adminRefresh}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
             ]
           }
         }
@@ -983,6 +3139,42 @@
     },
     {
       "key": "tokenAlterado",
+      "value": ""
+    },
+    {
+      "key": "anaToken",
+      "value": ""
+    },
+    {
+      "key": "anaRefresh",
+      "value": ""
+    },
+    {
+      "key": "anaRefreshAnterior",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "adminRefresh",
+      "value": ""
+    },
+    {
+      "key": "adminRefreshAnterior",
+      "value": ""
+    },
+    {
+      "key": "adminId",
+      "value": ""
+    },
+    {
+      "key": "internoCorreo",
+      "value": ""
+    },
+    {
+      "key": "internoId",
       "value": ""
     }
   ]

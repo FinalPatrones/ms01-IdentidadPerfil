@@ -41,6 +41,7 @@ class PublicadorOutboxTest {
     private final FabricaEventos fabrica = new FabricaEventos(JsonMapper.builder().build());
     private OutboxRepositorio outbox;
     private RabbitOperations operaciones;
+    private RabbitOperations operacionesSoporte;
     private PublicadorOutbox publicador;
     private EventoOutbox evento;
 
@@ -52,7 +53,11 @@ class PublicadorOutboxTest {
         operaciones = mock(RabbitOperations.class);
         doAnswer(i -> i.getArgument(0, RabbitOperations.OperationsCallback.class).doInRabbit(operaciones))
             .when(rabbit).invoke(any());
-        publicador = new PublicadorOutbox(outbox, rabbit, mock(PlatformTransactionManager.class),
+        RabbitTemplate soporte = mock(RabbitTemplate.class);
+        operacionesSoporte = mock(RabbitOperations.class);
+        doAnswer(i -> i.getArgument(0, RabbitOperations.OperationsCallback.class).doInRabbit(operacionesSoporte))
+            .when(soporte).invoke(any());
+        publicador = new PublicadorOutbox(outbox, rabbit, soporte, mock(PlatformTransactionManager.class),
             new PropiedadesOutbox(true, Duration.ofSeconds(1), 100, Duration.ofSeconds(5)),
             Clock.fixed(MAS_TARDE, ZoneOffset.UTC));
         evento = fabrica.nuevo("UsuarioRegistrado", "Usuario", UUID.randomUUID(), Map.of("correo", "a@b.co"),
@@ -98,5 +103,31 @@ class PublicadorOutboxTest {
         publicador.publicarPendientes();
 
         verify(outbox, never()).marcarPublicados(anyCollection(), any());
+    }
+
+    @Test
+    void preferenciasActualizadasVaASoporteYElRestoACritico() {
+        EventoOutbox preferencias = fabrica.nuevo("PreferenciasActualizadas", "Usuario", UUID.randomUUID(),
+            Map.of("usuarioId", "x"), Fixtures.AHORA);
+        when(outbox.tomarPendientes(100)).thenReturn(List.of(evento, preferencias));
+
+        publicador.publicarPendientes();
+
+        verify(operaciones).send(eq("acciones.eventos"), eq("UsuarioRegistrado"), any(Message.class));
+        verify(operacionesSoporte).send(eq("acciones.eventos"), eq("PreferenciasActualizadas"), any(Message.class));
+        verify(operaciones, never()).send(any(String.class), eq("PreferenciasActualizadas"), any(Message.class));
+        verify(outbox).marcarPublicados(List.of(evento.getId(), preferencias.getId()), MAS_TARDE);
+    }
+
+    @Test
+    void siSoporteNoConfirmaSoloSeMarcanLosDeCritico() {
+        EventoOutbox preferencias = fabrica.nuevo("PreferenciasActualizadas", "Usuario", UUID.randomUUID(),
+            Map.of("usuarioId", "x"), Fixtures.AHORA);
+        when(outbox.tomarPendientes(100)).thenReturn(List.of(evento, preferencias));
+        doThrow(new AmqpTimeoutException("sin confirmación")).when(operacionesSoporte).waitForConfirmsOrDie(anyLong());
+
+        publicador.publicarPendientes();
+
+        verify(outbox).marcarPublicados(List.of(evento.getId()), MAS_TARDE);
     }
 }

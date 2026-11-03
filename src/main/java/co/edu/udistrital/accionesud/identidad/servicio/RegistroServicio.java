@@ -1,10 +1,12 @@
 package co.edu.udistrital.accionesud.identidad.servicio;
 
 import co.edu.udistrital.accionesud.identidad.PropiedadesRegistro;
+import co.edu.udistrital.accionesud.identidad.cifrado.CifradoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Declaraciones;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Direccion;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.DocumentoProtegido;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker.Identificacion;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
@@ -42,18 +44,20 @@ public class RegistroServicio {
     private final PerfilRepositorio perfiles;
     private final AceptacionAcuerdoRepositorio aceptaciones;
     private final PasswordEncoder codificador;
+    private final CifradoDocumento cifrado;
     private final PropiedadesRegistro propiedades;
     private final Clock reloj;
 
     public RegistroServicio(
             UsuarioRepositorio usuarios, DatosBrokerRepositorio datosBroker, PerfilRepositorio perfiles,
-            AceptacionAcuerdoRepositorio aceptaciones, PasswordEncoder codificador, PropiedadesRegistro propiedades,
-            Clock reloj) {
+            AceptacionAcuerdoRepositorio aceptaciones, PasswordEncoder codificador, CifradoDocumento cifrado,
+            PropiedadesRegistro propiedades, Clock reloj) {
         this.usuarios = usuarios;
         this.datosBroker = datosBroker;
         this.perfiles = perfiles;
         this.aceptaciones = aceptaciones;
         this.codificador = codificador;
+        this.cifrado = cifrado;
         this.propiedades = propiedades;
         this.reloj = reloj;
     }
@@ -71,8 +75,10 @@ public class RegistroServicio {
             throw new CorreoYaRegistradoException();
         }
         Identificacion identificacion = solicitud.identificacion();
-        if (datosBroker.existsByTipoDocumentoAndNumeroDocumento(
-                identificacion.tipoDocumento(), identificacion.numeroDocumento().trim())) {
+        DocumentoProtegido documento = new DocumentoProtegido(
+            cifrado.cifrar(identificacion.numeroDocumento()),
+            cifrado.huella(identificacion.tipoDocumento(), identificacion.numeroDocumento()));
+        if (datosBroker.existsByTipoDocumentoAndHuellaDocumento(identificacion.tipoDocumento(), documento.huella())) {
             throw new DocumentoYaRegistradoException();
         }
 
@@ -82,7 +88,7 @@ public class RegistroServicio {
         try {
             usuarios.saveAndFlush(usuario);
             datosBroker.saveAndFlush(new DatosBroker(
-                usuario.getId(), identificacion, solicitud.direccion(), solicitud.declaraciones(),
+                usuario.getId(), identificacion, documento, solicitud.direccion(), solicitud.declaraciones(),
                 solicitud.origenFondos()));
         } catch (DataIntegrityViolationException e) {
             // Dos registros simultáneos con el mismo correo o documento: gana el índice único.

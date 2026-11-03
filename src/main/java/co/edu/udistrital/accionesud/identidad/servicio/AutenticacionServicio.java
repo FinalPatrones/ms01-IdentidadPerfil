@@ -1,9 +1,9 @@
 package co.edu.udistrital.accionesud.identidad.servicio;
 
 import co.edu.udistrital.accionesud.identidad.PropiedadesMs01;
+import co.edu.udistrital.accionesud.identidad.PropiedadesRegistro;
+import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
-import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
 import co.edu.udistrital.accionesud.identidad.mfa.AlmacenMfa;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaInvalidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaVencidoException;
@@ -12,78 +12,95 @@ import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfa;
 import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
+import co.edu.udistrital.accionesud.identidad.sesion.LimitesAcceso;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * Inicio de sesión en dos pasos (S3-07 y S3-08 · RF-03 · CU-01): contraseña y
- * luego código MFA enviado por ms08. Solo el segundo paso entrega el token.
+ * Inicio de sesión en dos pasos (S3-07 y S3-08 · RF-03 · CU-01 · HU-07 · HU-10):
+ * contraseña y luego código MFA enviado por ms08. Solo el segundo paso entrega
+ * los tokens. Los fallos de contraseña y los códigos agotados bloquean el login
+ * por un rato ({@link LimitesAcceso}).
  */
 @Service
 public class AutenticacionServicio {
+
+    private static final String PROPOSITO_MFA = "mfa";
 
     private final UsuarioRepositorio usuarios;
     private final PasswordEncoder codificador;
     private final CodigosMfa codigos;
     private final AlmacenMfa almacen;
     private final EnvioMfa envio;
-    private final EmisorTokens emisor;
+    private final SesionServicio sesiones;
+    private final LimitesAcceso limites;
     private final Duration vigenciaMfa;
     private final int intentosMaximos;
     private final String canalMfa;
     private final boolean mfaPorCorreo;
+    private final int enviosMaximos;
+    private final Duration ventanaEnvios;
     /** Hash de relleno para que un correo inexistente tarde lo mismo que uno real. */
     private final String hashRelleno;
 
     public AutenticacionServicio(
             UsuarioRepositorio usuarios, PasswordEncoder codificador, CodigosMfa codigos, AlmacenMfa almacen,
-            EnvioMfa envio, EmisorTokens emisor, PropiedadesMs01 propiedades) {
+            EnvioMfa envio, SesionServicio sesiones, LimitesAcceso limites, PropiedadesMs01 propiedades,
+            PropiedadesRegistro registro) {
         this.usuarios = usuarios;
         this.codificador = codificador;
         this.codigos = codigos;
         this.almacen = almacen;
         this.envio = envio;
-        this.emisor = emisor;
+        this.sesiones = sesiones;
+        this.limites = limites;
         this.vigenciaMfa = propiedades.mfa().vigencia();
         this.intentosMaximos = propiedades.mfa().intentosMaximos();
         this.canalMfa = propiedades.mfa().canal();
         this.mfaPorCorreo = propiedades.mfa().porCorreo();
+        this.enviosMaximos = registro.enviosMaximos();
+        this.ventanaEnvios = registro.ventanaEnvios();
         this.hashRelleno = codificador.encode("relleno-para-tiempo-constante");
     }
 
-    /** Paso 1: valida la contraseña y envía un código nuevo, que reemplaza al anterior. */
-    public DesafioMfa iniciarSesion(String correo, String contrasena) {
+    /**
+     * Paso 1: valida la contraseña y envía un código nuevo, que reemplaza al anterior.
+     *
+     * @param ip IP del cliente según inf01; cuenta para el límite de fallos por IP
+     */
+    public DesafioMfa iniciarSesion(String correo, String contrasena, String ip) {
+        limites.comprobarLogin(correo, ip);
         Optional<Usuario> encontrado = usuarios.findByCorreo(Usuario.normalizarCorreo(correo));
         String hash = encontrado.map(Usuario::getHashContrasena).orElse(hashRelleno);
         boolean valida = codificador.matches(contrasena, hash);
         if (encontrado.isEmpty() || !valida) {
+            limites.registrarFalloLogin(correo, ip);
             throw new CredencialesInvalidasException();
         }
         Usuario usuario = encontrado.get();
         if (usuario.pendienteDeVerificacion()) {
             throw new CuentaSinVerificarException();
         }
-
-        String codigo = codigos.generar();
-        almacen.guardar(usuario.getId(), codigos.hash(usuario.getId(), codigo), vigenciaMfa);
-        try {
-            envio.enviarCodigo(destino(usuario, mfaPorCorreo), codigo);
-        } catch (EnvioMfaException e) {
-            almacen.eliminar(usuario.getId());
-            throw e;
+        if (usuario.getEstado() == EstadoUsuario.INACTIVO) {
+            throw new CuentaInactivaException();
         }
-        return new DesafioMfa(canalMfa, enmascararDestino(usuario, mfaPorCorreo), vigenciaMfa.toSeconds());
+        limites.loginCorrecto(correo);
+        enviarCodigo(usuario);
+        limites.marcarEnvio(PROPOSITO_MFA, usuario.getId().toString());
+        return desafio(usuario);
     }
 
     /**
-     * Paso 2: valida el código y emite el access token. El código es de un solo uso.
-     * Una cuenta sin verificar nunca recibe token, aunque tenga el código de verificación.
+     * Paso 2: valida el código y abre la sesión (access token y refresh token). El
+     * código es de un solo uso; al agotar los intentos el login queda bloqueado un rato.
      */
-    public TokenAcceso verificarMfa(String correo, String codigo) {
+    public SesionEmitida verificarMfa(String correo, String codigo) {
         Usuario usuario = usuarios.findByCorreo(Usuario.normalizarCorreo(correo))
-            .filter(u -> !u.pendienteDeVerificacion())
+            .filter(u -> u.getEstado().permiteSesion())
             .orElseThrow(CodigoMfaVencidoException::new);
         String hashGuardado = almacen.obtener(usuario.getId())
             .orElseThrow(CodigoMfaVencidoException::new);
@@ -93,12 +110,49 @@ public class AutenticacionServicio {
             int restantes = (int) Math.max(0, intentosMaximos - intentos);
             if (restantes == 0) {
                 almacen.eliminar(usuario.getId());
+                limites.bloquear(correo);
                 throw new IntentosMfaAgotadosException();
             }
             throw new CodigoMfaInvalidoException(restantes);
         }
         almacen.eliminar(usuario.getId());
-        return emisor.emitir(usuario);
+        return sesiones.iniciar(usuario);
+    }
+
+    /**
+     * Reenvía el código de un login en curso (HU-10 CA3): solo si hay un código
+     * pendiente, con una espera mínima entre envíos y un máximo por ventana. Si el
+     * correo no tiene un login en curso no hace nada, para no revelar si existe.
+     */
+    public Optional<DesafioMfa> reenviarCodigo(String correo) {
+        Optional<Usuario> pendiente = usuarios.findByCorreo(Usuario.normalizarCorreo(correo))
+            .filter(u -> u.getEstado().permiteSesion())
+            .filter(u -> almacen.obtener(u.getId()).isPresent());
+        if (pendiente.isEmpty()) {
+            return Optional.empty();
+        }
+        Usuario usuario = pendiente.get();
+        limites.esperarEntreEnvios(PROPOSITO_MFA, usuario.getId().toString());
+        if (almacen.registrarEnvio(usuario.getId(), ventanaEnvios) > enviosMaximos) {
+            throw new EnviosAgotadosException();
+        }
+        enviarCodigo(usuario);
+        return Optional.of(desafio(usuario));
+    }
+
+    private void enviarCodigo(Usuario usuario) {
+        String codigo = codigos.generar();
+        almacen.guardar(usuario.getId(), codigos.hash(usuario.getId(), codigo), vigenciaMfa);
+        try {
+            envio.enviarCodigo(destino(usuario, mfaPorCorreo), codigo);
+        } catch (EnvioMfaException e) {
+            almacen.eliminar(usuario.getId());
+            throw e;
+        }
+    }
+
+    private DesafioMfa desafio(Usuario usuario) {
+        return new DesafioMfa(canalMfa, enmascararDestino(usuario, mfaPorCorreo), vigenciaMfa.toSeconds());
     }
 
     /** A dónde va el código: el correo del usuario o su teléfono, según el canal. */

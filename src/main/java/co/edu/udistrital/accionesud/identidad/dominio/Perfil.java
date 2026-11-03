@@ -36,8 +36,17 @@ public class Perfil {
     @Column(name = "premium_hasta")
     private Instant premiumHasta;
 
+    @Column(name = "premium_actualizado_en")
+    private Instant premiumActualizadoEn;
+
     @Column(name = "cuenta_broker_estado")
     private String cuentaBrokerEstado;
+
+    @Column(name = "cuenta_broker_id")
+    private String cuentaBrokerId;
+
+    @Column(name = "cuenta_broker_actualizado_en")
+    private Instant cuentaBrokerActualizadoEn;
 
     @Column(name = "actualizado_en", nullable = false)
     private Instant actualizadoEn;
@@ -65,6 +74,51 @@ public class Perfil {
         this.actualizadoEn = ahora;
     }
 
+    public void cambiarNivel(NivelExperiencia nuevo, Instant ahora) {
+        nivel = nuevo;
+        actualizadoEn = ahora;
+    }
+
+    public void reemplazarIntereses(Set<String> mercados, Set<String> sectores, Instant ahora) {
+        interesesMercado.clear();
+        interesesMercado.addAll(mercados);
+        interesesSector.clear();
+        interesesSector.addAll(sectores);
+        actualizadoEn = ahora;
+    }
+
+    /**
+     * Proyección de SuscripcionActivada/Cancelada (ms11). Descarta un evento más
+     * viejo que el último aplicado (no se garantiza el orden entre eventos).
+     *
+     * @return falso si el evento era viejo y no cambió nada
+     */
+    public boolean aplicarPremium(Instant hasta, Instant ocurridoEn, Instant ahora) {
+        if (premiumActualizadoEn != null && ocurridoEn.isBefore(premiumActualizadoEn)) {
+            return false;
+        }
+        premiumHasta = hasta;
+        premiumActualizadoEn = ocurridoEn;
+        actualizadoEn = ahora;
+        return true;
+    }
+
+    /** Proyección de CuentaBrokerCreada (ms05), con el mismo descarte de eventos viejos. */
+    public boolean aplicarCuentaBroker(String cuentaId, String estado, Instant ocurridoEn, Instant ahora) {
+        if (cuentaBrokerActualizadoEn != null && ocurridoEn.isBefore(cuentaBrokerActualizadoEn)) {
+            return false;
+        }
+        cuentaBrokerId = cuentaId;
+        cuentaBrokerEstado = estado;
+        cuentaBrokerActualizadoEn = ocurridoEn;
+        actualizadoEn = ahora;
+        return true;
+    }
+
+    public boolean esPremium(Instant ahora) {
+        return premiumHasta != null && premiumHasta.isAfter(ahora);
+    }
+
     public UUID getUsuarioId() {
         return usuarioId;
     }
@@ -79,6 +133,10 @@ public class Perfil {
 
     public String getCuentaBrokerEstado() {
         return cuentaBrokerEstado;
+    }
+
+    public String getCuentaBrokerId() {
+        return cuentaBrokerId;
     }
 
     public Set<String> getInteresesMercado() {
