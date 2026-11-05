@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 /**
  * {@link AlmacenMfa} sobre db05: {@code mfa:{userId}}, {@code mfa:intentos:{userId}}
  * y {@code mfa:envios:{userId}}, todos con TTL. Con otro prefijo guarda los códigos
- * de otro propósito (la recuperación de contraseña usa {@code recuperacion:}).
+ * de otro propósito (la recuperación de contraseña usa {@code recuperacion:} y los
+ * códigos de operación {@code otp:deposito:} y {@code otp:retiro:}).
  */
 @Primary
 @Component
@@ -79,6 +80,13 @@ public class RedisAlmacenMfa implements AlmacenMfa {
     @Override
     public void eliminar(UUID usuarioId) {
         redis.delete(List.of(codigo(usuarioId), intentos(usuarioId)));
+    }
+
+    @Override
+    public boolean consumir(UUID usuarioId) {
+        boolean borrado = Boolean.TRUE.equals(redis.delete(codigo(usuarioId)));
+        redis.delete(intentos(usuarioId));
+        return borrado;
     }
 
     @Override

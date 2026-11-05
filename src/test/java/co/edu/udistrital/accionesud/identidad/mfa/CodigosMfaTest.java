@@ -44,6 +44,19 @@ class CodigosMfaTest {
     }
 
     @Test
+    void elHashConContextoSoloCoincideConElMismoContexto() {
+        CodigosMfa codigos = new CodigosMfa(Fixtures.propiedades("pimienta"));
+        String hash = codigos.hash(usuario, "123456", "RETIRO:USD:150.00");
+
+        assertThat(codigos.coincide(usuario, "123456", "RETIRO:USD:150.00", hash)).isTrue();
+        assertThat(codigos.coincide(usuario, "123456", "RETIRO:USD:150.01", hash)).isFalse();
+        assertThat(codigos.coincide(usuario, "123456", "DEPOSITO:USD:150.00", hash)).isFalse();
+        // Un código de operación nunca vale como código del login, ni al revés.
+        assertThat(codigos.coincide(usuario, "123456", hash)).isFalse();
+        assertThat(hash).doesNotContain("123456");
+    }
+
+    @Test
     void laPimientaCambiaElHash() {
         CodigosMfa a = new CodigosMfa(Fixtures.propiedades("una"));
         CodigosMfa b = new CodigosMfa(Fixtures.propiedades("otra"));

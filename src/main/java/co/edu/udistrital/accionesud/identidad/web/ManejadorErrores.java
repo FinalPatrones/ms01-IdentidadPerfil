@@ -7,6 +7,7 @@ import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
+import co.edu.udistrital.accionesud.identidad.servicio.CuentaNoOperaException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.DocumentoYaRegistradoException;
@@ -93,8 +94,8 @@ public class ManejadorErrores {
         return ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
     }
 
-    @ExceptionHandler(CuentaInactivaException.class)
-    ProblemDetail inactiva(CuentaInactivaException e) {
+    @ExceptionHandler({CuentaInactivaException.class, CuentaNoOperaException.class})
+    ProblemDetail inactiva(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 

@@ -130,7 +130,7 @@ Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `t
 
 ### Pruebas de integración (Postman)
 
-`postman/ms01-identidad.postman_collection.json` (100 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
+`postman/ms01-identidad.postman_collection.json` (115 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → código de operación de ms06 (OTP de depósito y retiro) → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
 
 Requisitos del ms01 bajo prueba: `MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com` (el `adminCorreo` del entorno), un `MS01_ADMIN_INICIAL_TELEFONO` válido y `MS01_REENVIO_ESPERA=3s` para no esperar 60 s entre envíos. Se puede correr varias veces sobre la misma base.
 

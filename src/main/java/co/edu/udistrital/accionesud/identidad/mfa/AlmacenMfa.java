@@ -18,6 +18,12 @@ public interface AlmacenMfa {
     void eliminar(UUID usuarioId);
 
     /**
+     * Borra el código vigente y sus intentos. Devuelve {@code true} solo a quien lo
+     * borró: si dos verificaciones correctas llegan a la vez, solo una lo usa.
+     */
+    boolean consumir(UUID usuarioId);
+
+    /**
      * Cuenta un envío de código en la ventana (la primera vez fija su TTL) y
      * devuelve cuántos van. Sirve para limitar los reenvíos.
      */
