@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 04-nov · **Código de un solo uso para operaciones sensibles** (S4-02c · AUD-195, apoyo de AUD-218; rama `feat/ms01/identidad/otp-operaciones`, sin commit). `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` para ms06 (depósito y retiro), con el mecanismo del MFA, el código atado a operación + referencia (monto) y consumo atómico. Apunte `docs/apuntes/2026-11-04-otp-operaciones.md`. 216 pruebas (94,6 %) y 15 peticiones nuevas en Postman.
 - [x] 02-nov · **Cierre del servicio** (rama `feat/ms01/identidad/sesion-perfil-administracion-eventos`, sin commit). Apunte `docs/apuntes/2026-11-02-sesion-perfil-administracion-eventos.md`:
   - Sesión: refresh token rotativo en cookie HttpOnly con detección de reuso, `POST /auth/token/refrescar`, `POST /auth/logout` con `jwt:deny:{jti}` y versión de sesión (`sv`, `jwt:deny:usuario:{id}`) consultadas en cada validación, incluida `/auth/verificar` (HU-11 CA3).
   - `POST /auth/mfa/reenviar` con 60 s entre envíos (HU-10 CA3); tres intentos por código y bloqueo del login al agotarlos (HU-10 CA2).
@@ -43,7 +44,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [ ] Cambio de correo o teléfono con código en el canal nuevo, aviso al anterior y evento (HU-13 CA3); historial de la versión anterior de los datos personales (HU-13 CA1). Si cambia un dato del bróker, actualizarlo en Alpaca vía ms05 (HU-13 CA2).
 - [ ] Canal del MFA por usuario con verificación en el canal nuevo (HU-12 CA3). Hoy el canal es global (`MS01_MFA_CANAL`); tiene sentido cuando Twilio deje de ser Trial (PV-05).
 - [ ] Reenvío del código por el canal alterno (HU-10 CA3, segunda parte).
-- [ ] Segundo factor para operaciones sensibles (retiro, orden grande, cambio de canal): desafío y verificación que puedan pedir ms04 y ms06 (HU-10 CA4).
+- [~] Segundo factor para operaciones sensibles (HU-10 CA4): depósito y retiro hechos el 04-nov. Faltan la orden grande (ms04, `umbralDobleAutUsd` de las preferencias de operación) y el cambio de canal; basta con sumar el valor a `OperacionSensible`.
+- [ ] El mensaje de ms08 para el código de operación es el mismo del login ("tu código de verificación"). Pedir a ms08 un texto que diga la operación y el monto (campo opcional en `/interno/envios/mfa`).
 - [ ] HU-11 CA1 pide un **enlace** de un solo uso más OTP; se implementó con código (el frontend no tiene la ruta del enlace). Revisar con el equipo de requerimientos.
 - [ ] Purga programada de `refresh_token` vencidos o revocados e `inbox` viejo.
 - [ ] Si el cliente exige SMS: `MS01_MFA_CANAL=sms` cuando la cuenta de Twilio deje de ser Trial y tenga número (PV-05). Con el correo, el teléfono queda registrado pero sin verificar.

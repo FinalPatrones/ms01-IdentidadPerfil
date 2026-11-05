@@ -1,6 +1,6 @@
 # Contratos — ms01 Identidad y Perfil
 
-> **Estado: implementado (2 nov 2026).** Todos los endpoints y eventos de este contrato existen en el código; la especificación OpenAPI generada (`/docs/openapi.json`) debe coincidir con él.
+> **Estado: implementado (2 nov 2026; código de operación el 4 nov).** Todos los endpoints y eventos de este contrato existen en el código; la especificación OpenAPI generada (`/docs/openapi.json`) debe coincidir con él.
 
 **Convenciones de rutas**
 
@@ -37,6 +37,8 @@
 | PATCH | `/admin/usuarios/{id}/estado` | JWT · administrador | ACTIVO, INACTIVO u OPERACIONES_RESTRINGIDAS; publica `UsuarioEstadoCambiado`. |
 | GET | `/interno/usuarios/{id}/datos-broker` | Red backend (ms05) | Identificación, dirección, declaraciones, origen de fondos y acuerdos firmados para abrir la cuenta en el bróker. |
 | GET | `/interno/usuarios/{id}/preferencias/operaciones` | Red backend (ms04) | Preferencias de operación del usuario (las predeterminadas si nunca las guardó). |
+| POST | `/interno/usuarios/{id}/otp` | Red backend (ms06) | Envía un código de un solo uso para una operación sensible (depósito o retiro), atado a una referencia. |
+| POST | `/interno/usuarios/{id}/otp/verificar` | Red backend (ms06) | Valida y consume el código de la operación. |
 
 ### Esquemas implementados (25 y 27 oct, 2 nov 2026)
 
@@ -120,13 +122,20 @@ El primer administrador se crea al arrancar si no hay ninguno y `MS01_ADMIN_INIC
 
 **Evento `UsuarioRegistrado`** (contrato E01 de `ProyectoFinal/docs/arquitectura/contratos-eventos.md`): se escribe en el outbox **al verificar el teléfono**, no al registrarse, y un publicador lo envía a `/critico` → `acciones.eventos` con clave `UsuarioRegistrado` y publisher confirms. Cuerpo: `{ eventId, tipo, version: 1, productor: "ms01", ocurridoEn, usuarioId, correo, nombre, apellido, telefono, roles }`. Propiedades AMQP: `message_id` = `eventId`, `type`, `content_type: application/json`, persistente, `app_id: ms01`. Nunca incluye la contraseña ni los datos del bróker. Entrega al menos una vez: si inf02 no confirma, el lote se reenvía con el mismo `eventId`.
 
+**Código de operación (OTP)** (S4-02c · HU-10 CA4 · HU-33; red backend, sin JWT). Reutiliza el MFA: 6 dígitos, HMAC con la pimienta y TTL de `MS01_MFA_VIGENCIA` (5 min) en db05, `MS01_MFA_INTENTOS_MAXIMOS` (3) por código, `MS01_REENVIO_ESPERA` (60 s) entre envíos y `MS01_REGISTRO_ENVIOS_MAXIMOS` por ventana, enviado por ms08 al canal del MFA. Llaves `otp:{deposito|retiro}:{userId}`, `…:intentos:{userId}`, `…:envios:{userId}` y `otp:{operacion}:espera:{userId}`, aparte de las del login: un código de operación nunca sirve para el login ni para otra operación. El código no aparece en logs ni en respuestas; la auditoría solo anota `otp-emitido`, `otp-usado` y `otp-agotado` con usuario y operación.
+
+| Ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /interno/usuarios/{id}/otp` | `{ operacion: DEPOSITO\|RETIRO, referencia }`. La referencia la arma quien pide el código (ms06: `USD:150.00`, siempre con 2 decimales), `^[A-Za-z0-9:._-]{1,100}$`. | 202 `{ canal, destino (enmascarado), expiraEn: 300 }`; reemplaza el código anterior de la misma operación · 400 · 403 si la cuenta no está ACTIVO (restringida o inactiva) · 404 · 429 antes de 60 s (`Retry-After`) o al superar los envíos de la ventana · 503 si ms08 falla (el código se borra). |
+| `POST /interno/usuarios/{id}/otp/verificar` | `{ operacion, referencia, codigo (6 dígitos) }`, con la misma operación y referencia de la solicitud. | 204: correcto y **consumido** (dos verificaciones simultáneas: solo una pasa) · 401 con `intentosRestantes` si el código no coincide (otra referencia también cuenta como incorrecto) · 401 sin `intentosRestantes` si venció, ya se usó o nunca se pidió · 403 cuenta no ACTIVO · 404 · 429 al agotar los intentos (el código se invalida; hay que pedir otro). |
+
 Pendientes del contrato: corrección de datos del bróker con `DatosIdentificacionActualizados` (HU-08 CA3) y cambio de correo o teléfono con verificación (HU-13 CA3); ambos necesitan un evento nuevo y el lado de ms05.
 
 ## Llamadas síncronas a otros servicios
 
 | Destino | Interfaz | Motivo |
 |---|---|---|
-| ms08 | `POST /interno/envios/mfa` | Envío inmediato del código MFA, de verificación del registro y de recuperación de contraseña; no pasa por el bus. |
+| ms08 | `POST /interno/envios/mfa` | Envío inmediato del código MFA, de verificación del registro, de recuperación de contraseña y de operación; no pasa por el bus. |
 
 Expuestas a otros servicios (red backend):
 
@@ -134,6 +143,7 @@ Expuestas a otros servicios (red backend):
 |---|---|---|
 | ms05 | `GET /interno/usuarios/{id}/datos-broker` | Datos personales para abrir la cuenta en Alpaca; no viajan en `UsuarioRegistrado` porque el evento se copia a `/soporte`. |
 | ms04 | `GET /interno/usuarios/{id}/preferencias/operaciones` | Tipo de orden por defecto, límite diario y doble autorización (HU-32). |
+| ms06 | `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` | Código de un solo uso de depósitos y retiros (HU-33). |
 
 ## Eventos publicados (RabbitMQ, con outbox)
 

@@ -44,19 +44,39 @@ public class CodigosMfa {
     }
 
     public String hash(UUID usuarioId, String codigo) {
-        try {
-            Mac mac = Mac.getInstance(ALGORITMO);
-            mac.init(new SecretKeySpec(pimienta, ALGORITMO));
-            byte[] firma = mac.doFinal((usuarioId + ":" + codigo).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(firma);
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("HmacSHA256 no disponible", e);
-        }
+        return firmar(usuarioId + ":" + codigo);
+    }
+
+    /**
+     * Hash de un código atado a un contexto (la operación y su referencia, p. ej.
+     * {@code RETIRO:USD:150.00}): el mismo código con otro contexto no coincide.
+     */
+    public String hash(UUID usuarioId, String codigo, String contexto) {
+        return firmar(usuarioId + ":" + contexto + ":" + codigo);
     }
 
     /** Comparación en tiempo constante. */
     public boolean coincide(UUID usuarioId, String codigo, String hashGuardado) {
-        byte[] calculado = hash(usuarioId, codigo).getBytes(StandardCharsets.UTF_8);
-        return MessageDigest.isEqual(calculado, hashGuardado.getBytes(StandardCharsets.UTF_8));
+        return iguales(hash(usuarioId, codigo), hashGuardado);
+    }
+
+    /** Como {@link #coincide(UUID, String, String)}, con el contexto del código. */
+    public boolean coincide(UUID usuarioId, String codigo, String contexto, String hashGuardado) {
+        return iguales(hash(usuarioId, codigo, contexto), hashGuardado);
+    }
+
+    private static boolean iguales(String calculado, String guardado) {
+        return MessageDigest.isEqual(calculado.getBytes(StandardCharsets.UTF_8),
+            guardado.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String firmar(String mensaje) {
+        try {
+            Mac mac = Mac.getInstance(ALGORITMO);
+            mac.init(new SecretKeySpec(pimienta, ALGORITMO));
+            return HexFormat.of().formatHex(mac.doFinal(mensaje.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("HmacSHA256 no disponible", e);
+        }
     }
 }

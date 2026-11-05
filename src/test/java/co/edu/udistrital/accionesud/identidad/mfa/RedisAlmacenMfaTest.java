@@ -85,4 +85,14 @@ class RedisAlmacenMfaTest {
         assertThat(almacen.registrarEnvio(usuario, Duration.ofMinutes(15))).isEqualTo(2);
         verify(redis).expire("mfa:envios:" + usuario, Duration.ofMinutes(15));
     }
+
+    @Test
+    void consumirSoloDevuelveTrueAQuienBorroElCodigo() {
+        RedisAlmacenMfa retiro = new RedisAlmacenMfa(redis, "otp:retiro");
+        when(redis.delete("otp:retiro:" + usuario)).thenReturn(true, false);
+
+        assertThat(retiro.consumir(usuario)).isTrue();
+        assertThat(retiro.consumir(usuario)).isFalse();
+        verify(redis, org.mockito.Mockito.times(2)).delete("otp:retiro:intentos:" + usuario);
+    }
 }
