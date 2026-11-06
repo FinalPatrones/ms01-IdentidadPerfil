@@ -77,7 +77,7 @@ public final class Fixtures {
     }
 
     public static PropiedadesRegistro propiedadesRegistro() {
-        return new PropiedadesRegistro("acuerdo-v1", 18, 5, Duration.ofMinutes(15));
+        return new PropiedadesRegistro("acuerdo-v1", "habeas-v1", 18, 5, Duration.ofMinutes(15));
     }
 
     /** Inversionista ya verificado (ACTIVO). */

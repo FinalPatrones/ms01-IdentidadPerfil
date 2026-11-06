@@ -101,6 +101,8 @@ public class RegistroServicio {
             usuario.getId(), solicitud.nivel(), solicitud.interesesMercado(), solicitud.interesesSector(), ahora));
         aceptaciones.save(new AceptacionAcuerdo(
             usuario.getId(), AceptacionAcuerdo.CLIENTE_ALPACA, propiedades.versionAcuerdoCliente(), ahora, ip));
+        aceptaciones.save(new AceptacionAcuerdo(
+            usuario.getId(), AceptacionAcuerdo.HABEAS_DATOS, propiedades.versionHabeasDatos(), ahora, ip));
         return usuario;
     }
 

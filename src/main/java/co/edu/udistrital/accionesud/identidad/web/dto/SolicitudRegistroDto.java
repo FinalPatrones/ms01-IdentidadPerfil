@@ -46,8 +46,12 @@ public record SolicitudRegistroDto(
         @NotNull @Valid DeclaracionesDto declaraciones,
         @NotNull @Valid PerfilDto perfil,
         @Schema(description = "Acuerdo de cliente del bróker; versión, fecha e IP las pone el servidor")
-        @NotNull @AssertTrue(message = "debe aceptar el acuerdo de cliente del bróker") Boolean aceptaAcuerdoCliente) {
-
+        @NotNull @AssertTrue(message = "debe aceptar el acuerdo de cliente del bróker") Boolean aceptaAcuerdoCliente,
+        @Schema(
+            description = "Autorización de tratamiento de datos; versión, fecha e IP las pone el servidor"
+        )
+        @NotNull @AssertTrue(message = "debe autorizar el tratamiento de sus datos personales")
+        Boolean autorizaTratamientoDatos) {
     static final String TIPOS_DOCUMENTO = "CC|CE|PASAPORTE";
     static final String ORIGENES = "EMPLEO|AHORROS|INVERSIONES|HERENCIA|NEGOCIO|FAMILIA";
     static final String NIVELES = "PRINCIPIANTE|INTERMEDIO|AVANZADO";
