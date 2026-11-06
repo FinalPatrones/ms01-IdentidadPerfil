@@ -1,7 +1,6 @@
 package co.edu.udistrital.accionesud.identidad;
 
 import java.time.Duration;
-import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Registro (prefijo {@code ms01.registro}): versión vigente del acuerdo de
