@@ -8,7 +8,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * cliente del bróker que se registra como firmada, edad mínima y límite de
  * envíos del código de verificación por ventana.
  */
-@ConfigurationProperties("ms01.registro")
 public record PropiedadesRegistro(
-        String versionAcuerdoCliente, String versionHabeasDatos, int edadMinima, int enviosMaximos, Duration ventanaEnvios) {
+        String versionAcuerdoCliente,
+        String versionHabeasDatos,
+        int edadMinima,
+        int enviosMaximos,
+        Duration ventanaEnvios
+) {
 }
