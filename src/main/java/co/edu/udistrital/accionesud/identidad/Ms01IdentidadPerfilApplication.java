@@ -1,18 +1,11 @@
 package co.edu.udistrital.accionesud.identidad;
 
-import co.edu.udistrital.accionesud.identidad.eventos.PropiedadesOutbox;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
-@EnableConfigurationProperties({
-    PropiedadesMs01.class,
-    PropiedadesSesion.class,
-    PropiedadesRegistro.class,
-    PropiedadesAdministracion.class,
-    PropiedadesOutbox.class
-})
+@ConfigurationPropertiesScan
 public class Ms01IdentidadPerfilApplication {
 
     public static void main(String[] args) {
