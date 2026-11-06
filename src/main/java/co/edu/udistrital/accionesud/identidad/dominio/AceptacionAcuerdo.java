@@ -15,6 +15,9 @@ public class AceptacionAcuerdo {
     /** Acuerdo de cliente del bróker; código de la tabla {@code acuerdo}. */
     public static final String CLIENTE_ALPACA = "CLIENTE_ALPACA";
 
+    /** Código de la aceptación de tratamiento de datos personales. */
+    public static final String HABEAS_DATOS = "HABEAS_DATOS";
+
     @Id
     private UUID id;
 

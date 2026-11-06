@@ -96,7 +96,7 @@ class AuthControladorTest {
          "declaraciones":{"personaControl":false,"afiliadoBolsaFinra":false,
            "politicamenteExpuesto":false,"familiarExpuesto":false},
          "perfil":{"nivelExperiencia":"PRINCIPIANTE","interesesMercado":["NASDAQ"],"interesesSector":["TECNOLOGIA"]},
-         "aceptaAcuerdoCliente":true}""";
+         "aceptaAcuerdoCliente":true,"autorizaTratamientoDatos":true}""";
 
     private static final SesionEmitida SESION = new SesionEmitida(
         new TokenAcceso("jwt", "Bearer", 900), "refresh-plano", Duration.ofDays(7));
@@ -192,7 +192,8 @@ class AuthControladorTest {
             .andExpect(jsonPath("$.errores.declaraciones").exists())
             .andExpect(jsonPath("$.errores.perfil").exists())
             .andExpect(jsonPath("$.errores.origenFondos").exists())
-            .andExpect(jsonPath("$.errores.aceptaAcuerdoCliente").exists());
+            .andExpect(jsonPath("$.errores.aceptaAcuerdoCliente").exists())
+            .andExpect(jsonPath("$.errores.autorizaTratamientoDatos").exists());
         verify(registro, never()).registrar(any(), any());
     }
 
@@ -205,7 +206,8 @@ class AuthControladorTest {
             .replace("\"origenFondos\":[\"EMPLEO\",\"AHORROS\"]", "\"origenFondos\":[\"LOTERIA\"]")
             .replace("\"politicamenteExpuesto\":false", "\"politicamenteExpuesto\":null")
             .replace("\"interesesSector\":[\"TECNOLOGIA\"]", "\"interesesSector\":[]")
-            .replace("\"aceptaAcuerdoCliente\":true", "\"aceptaAcuerdoCliente\":false");
+            .replace("\"aceptaAcuerdoCliente\":true", "\"aceptaAcuerdoCliente\":false")
+            .replace("\"autorizaTratamientoDatos\":true", "\"autorizaTratamientoDatos\":false");
 
         mvc.perform(json("/auth/registro", invalido))
             .andExpect(status().isBadRequest())
@@ -215,7 +217,8 @@ class AuthControladorTest {
             .andExpect(jsonPath("$.errores['origenFondos[0]']").exists())
             .andExpect(jsonPath("$.errores['declaraciones.politicamenteExpuesto']").exists())
             .andExpect(jsonPath("$.errores['perfil.interesesSector']").exists())
-            .andExpect(jsonPath("$.errores.aceptaAcuerdoCliente").exists());
+            .andExpect(jsonPath("$.errores.aceptaAcuerdoCliente").exists())
+            .andExpect(jsonPath("$.errores.autorizaTratamientoDatos").exists());
         verify(registro, never()).registrar(any(), any());
     }
 

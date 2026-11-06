@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -90,13 +91,21 @@ class RegistroServicioTest {
         assertThat(perfil.getValue().getPremiumHasta()).isNull();
         assertThat(perfil.getValue().getCuentaBrokerEstado()).isNull();
 
-        ArgumentCaptor<AceptacionAcuerdo> firma = ArgumentCaptor.forClass(AceptacionAcuerdo.class);
-        verify(aceptaciones).save(firma.capture());
-        assertThat(firma.getValue().getUsuarioId()).isEqualTo(usuario.getId());
-        assertThat(firma.getValue().getAcuerdo()).isEqualTo(AceptacionAcuerdo.CLIENTE_ALPACA);
-        assertThat(firma.getValue().getVersion()).isEqualTo("acuerdo-v1");
-        assertThat(firma.getValue().getFirmadoEn()).isEqualTo(Fixtures.AHORA);
-        assertThat(firma.getValue().getIp()).isEqualTo(Fixtures.IP);
+        ArgumentCaptor<AceptacionAcuerdo> firmas = ArgumentCaptor.forClass(AceptacionAcuerdo.class);
+        verify(aceptaciones, times(2)).save(firmas.capture());
+        assertThat(firmas.getAllValues()).extracting(AceptacionAcuerdo::getAcuerdo)
+            .containsExactlyInAnyOrder(AceptacionAcuerdo.CLIENTE_ALPACA, AceptacionAcuerdo.HABEAS_DATOS);
+        assertThat(firmas.getAllValues()).allSatisfy(firma -> {
+            assertThat(firma.getUsuarioId()).isEqualTo(usuario.getId());
+            assertThat(firma.getFirmadoEn()).isEqualTo(Fixtures.AHORA);
+            assertThat(firma.getIp()).isEqualTo(Fixtures.IP);
+        });
+        assertThat(firmas.getAllValues().stream()
+            .filter(firma -> firma.getAcuerdo().equals(AceptacionAcuerdo.CLIENTE_ALPACA))
+            .findFirst().orElseThrow().getVersion()).isEqualTo("acuerdo-v1");
+        assertThat(firmas.getAllValues().stream()
+            .filter(firma -> firma.getAcuerdo().equals(AceptacionAcuerdo.HABEAS_DATOS))
+            .findFirst().orElseThrow().getVersion()).isEqualTo("habeas-v1");
     }
 
     @Test

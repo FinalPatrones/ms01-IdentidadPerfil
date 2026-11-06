@@ -10,5 +10,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("ms01.registro")
 public record PropiedadesRegistro(
-        String versionAcuerdoCliente, int edadMinima, int enviosMaximos, Duration ventanaEnvios) {
+        String versionAcuerdoCliente, String versionHabeasDatos, int edadMinima, int enviosMaximos, Duration ventanaEnvios) {
 }
