@@ -27,10 +27,10 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Construir imagen
-        run: docker build -t "acciones-ud/$SERVICIO:latest" .
+        run: docker build --pull --no-cache -t "acciones-ud/$SERVICIO:latest" .
 
       - name: Levantar servicio
-        run: docker compose -f "$COMPOSE" up -d --no-deps "$SERVICIO"
+        run: docker compose -f "$COMPOSE" up -d --no-deps --force-recreate "$SERVICIO"
 
       - name: Verificar salud
         run: |
