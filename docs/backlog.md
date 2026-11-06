@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 05-nov · Vinculación con Telegram (ext08): enlace de un solo uso, chat en `usuario_telegram`, canal `TELEGRAM` en preferencias, apagable con `TELEGRAM_ACTIVO`. Apunte `2026-11-05-vinculacion-telegram.md`.
 - [x] 04-nov · **Código de un solo uso para operaciones sensibles** (S4-02c · AUD-195, apoyo de AUD-218; rama `feat/ms01/identidad/otp-operaciones`, sin commit). `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` para ms06 (depósito y retiro), con el mecanismo del MFA, el código atado a operación + referencia (monto) y consumo atómico. Apunte `docs/apuntes/2026-11-04-otp-operaciones.md`. 216 pruebas (94,6 %) y 15 peticiones nuevas en Postman.
 - [x] 02-nov · **Cierre del servicio** (rama `feat/ms01/identidad/sesion-perfil-administracion-eventos`, sin commit). Apunte `docs/apuntes/2026-11-02-sesion-perfil-administracion-eventos.md`:
   - Sesión: refresh token rotativo en cookie HttpOnly con detección de reuso, `POST /auth/token/refrescar`, `POST /auth/logout` con `jwt:deny:{jti}` y versión de sesión (`sv`, `jwt:deny:usuario:{id}`) consultadas en cada validación, incluida `/auth/verificar` (HU-11 CA3).

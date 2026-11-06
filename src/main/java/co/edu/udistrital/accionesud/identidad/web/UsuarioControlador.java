@@ -6,6 +6,7 @@ import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.TelegramServicio;
 import co.edu.udistrital.accionesud.identidad.web.dto.InteresesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.NotificacionesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.OperacionesDto;
@@ -45,13 +46,15 @@ public class UsuarioControlador {
     private final PerfilServicio perfiles;
     private final PreferenciasServicio preferencias;
     private final ContrasenaServicio contrasenas;
+    private final TelegramServicio telegram;
     private final CookieSesion cookie;
 
     public UsuarioControlador(PerfilServicio perfiles, PreferenciasServicio preferencias,
-            ContrasenaServicio contrasenas, CookieSesion cookie) {
+            ContrasenaServicio contrasenas, TelegramServicio telegram, CookieSesion cookie) {
         this.perfiles = perfiles;
         this.preferencias = preferencias;
         this.contrasenas = contrasenas;
+        this.telegram = telegram;
         this.cookie = cookie;
     }
 
@@ -114,14 +117,14 @@ public class UsuarioControlador {
     @ApiResponse(responseCode = "200", description = "Preferencias")
     @GetMapping("/preferencias/notificaciones")
     public NotificacionesDto notificaciones(@Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
-        return NotificacionesDto.de(preferencias.notificaciones(usuario(token)));
+        return segunCanales(NotificacionesDto.de(preferencias.notificaciones(usuario(token))));
     }
 
     @Operation(tags = OpenApiConfig.TAG_PREFERENCIAS, summary = "Reemplazar mis preferencias de notificación",
         description = "Los eventos que no lleguen quedan sin canales. Publica PreferenciasActualizadas (E02) y ms08 "
             + "las aplica en el siguiente envío (HU-12 CA2).")
     @ApiResponse(responseCode = "200", description = "Preferencias guardadas")
-    @ApiResponse(responseCode = "400", description = "Evento o canal inválido, o evento repetido")
+    @ApiResponse(responseCode = "400", description = "Evento o canal inválido, evento repetido o Telegram sin vincular")
     @PutMapping("/preferencias/notificaciones")
     public NotificacionesDto reemplazarNotificaciones(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token,
@@ -131,7 +134,14 @@ public class UsuarioControlador {
             throw new DatosRegistroInvalidosException(Map.of(
                 "notificaciones[" + repetido + "].evento", "el evento está repetido"));
         }
-        return NotificacionesDto.de(preferencias.reemplazarNotificaciones(usuario(token), cuerpo.aMapa()));
+        telegram.validarSeleccion(usuario(token), cuerpo.canalesElegidos());
+        return segunCanales(
+            NotificacionesDto.de(preferencias.reemplazarNotificaciones(usuario(token), cuerpo.aMapa())));
+    }
+
+    /** Con el canal apagado, Telegram no se muestra aunque siga guardado. */
+    private NotificacionesDto segunCanales(NotificacionesDto preferenciasUsuario) {
+        return telegram.disponible() ? preferenciasUsuario : preferenciasUsuario.sinTelegram();
     }
 
     @Operation(tags = OpenApiConfig.TAG_PREFERENCIAS, summary = "Consultar mis preferencias de visualización")

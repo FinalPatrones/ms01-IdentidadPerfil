@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,7 @@ import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio.VistaUsuar
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio.PreferenciasNotificacion;
 import co.edu.udistrital.accionesud.identidad.servicio.ReglaAdministracionException;
+import co.edu.udistrital.accionesud.identidad.servicio.TelegramServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
 import java.math.BigDecimal;
@@ -89,6 +91,9 @@ class UsuarioYAdminControladorTest {
 
     @MockitoBean
     private ContrasenaServicio contrasenas;
+
+    @MockitoBean
+    private TelegramServicio telegram;
 
     @MockitoBean
     private AdministracionServicio administracion;
@@ -222,9 +227,36 @@ class UsuarioYAdminControladorTest {
     }
 
     @Test
+    void conTelegramApagadoElCanalNoSeMuestraYEncendidoSi() throws Exception {
+        when(preferencias.notificaciones(ana.getId())).thenReturn(new PreferenciasNotificacion(true, Map.of(
+            EventoNotificable.ORDEN_EJECUTADA, EnumSet.of(CanalNotificacion.EMAIL, CanalNotificacion.TELEGRAM))));
+
+        mvc.perform(conAna(get("/usuarios/me/preferencias/notificaciones")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notificaciones[0].canales.length()").value(1))
+            .andExpect(jsonPath("$.notificaciones[0].canales[0]").value("EMAIL"));
+
+        when(telegram.disponible()).thenReturn(true);
+        mvc.perform(conAna(get("/usuarios/me/preferencias/notificaciones")))
+            .andExpect(jsonPath("$.notificaciones[0].canales.length()").value(2));
+    }
+
+    @Test
+    void elegirTelegramSinVincularSeRechaza() throws Exception {
+        doThrow(new DatosRegistroInvalidosException(Map.of("notificaciones", "vincula tu cuenta")))
+            .when(telegram).validarSeleccion(ana.getId(), EnumSet.of(CanalNotificacion.TELEGRAM));
+
+        mvc.perform(json(conAna(put("/usuarios/me/preferencias/notificaciones")),
+                "{\"notificaciones\":[{\"evento\":\"ORDEN_EJECUTADA\",\"canales\":[\"TELEGRAM\"]}]}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errores.notificaciones").exists());
+        verify(preferencias, never()).reemplazarNotificaciones(any(), any());
+    }
+
+    @Test
     void notificacionesValidaEventosCanalesYRepetidos() throws Exception {
         mvc.perform(json(conAna(put("/usuarios/me/preferencias/notificaciones")),
-                "{\"notificaciones\":[{\"evento\":\"OTRO\",\"canales\":[\"TELEGRAM\"]}]}"))
+                "{\"notificaciones\":[{\"evento\":\"OTRO\",\"canales\":[\"FAX\"]}]}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errores['notificaciones[0].evento']").exists())
             .andExpect(jsonPath("$.errores['notificaciones[0].canales[0]']").exists());

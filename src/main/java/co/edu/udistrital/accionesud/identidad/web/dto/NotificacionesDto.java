@@ -29,7 +29,7 @@ public record NotificacionesDto(
 
     static final String EVENTOS = "ORDEN_EJECUTADA|ORDEN_RECHAZADA|ORDEN_CANCELADA|MERCADO_APERTURA|"
         + "MERCADO_CIERRE|SALDO_ACTUALIZADO|RESUMEN_DIARIO|ALERTA_PRECIO";
-    static final String CANALES = "EMAIL|SMS|WHATSAPP";
+    static final String CANALES = "EMAIL|SMS|WHATSAPP|TELEGRAM";
 
     public static NotificacionesDto de(PreferenciasNotificacion preferencias) {
         List<Item> items = new ArrayList<>();
@@ -53,6 +53,23 @@ public record NotificacionesDto(
         return mapa;
     }
 
+    /** Copia sin el canal de Telegram: lo que se responde con el canal apagado. */
+    public NotificacionesDto sinTelegram() {
+        List<Item> items = notificaciones.stream()
+            .map(item -> new Item(item.evento(), item.canales().stream()
+                .filter(canal -> !CanalNotificacion.TELEGRAM.name().equals(canal))
+                .toList()))
+            .toList();
+        return new NotificacionesDto(personalizadas, items);
+    }
+
+    /** Todos los canales elegidos, en cualquier evento. */
+    public Set<CanalNotificacion> canalesElegidos() {
+        Set<CanalNotificacion> canales = EnumSet.noneOf(CanalNotificacion.class);
+        notificaciones.forEach(item -> item.canales().forEach(c -> canales.add(CanalNotificacion.valueOf(c))));
+        return canales;
+    }
+
     /** Índice del primer evento repetido, o -1. */
     public int eventoRepetido() {
         Set<String> vistos = new HashSet<>();
@@ -69,7 +86,7 @@ public record NotificacionesDto(
             @Schema(example = "ORDEN_EJECUTADA")
             @NotBlank @Pattern(regexp = EVENTOS, message = "debe ser uno de: " + EVENTOS) String evento,
             @Schema(example = "[\"EMAIL\", \"WHATSAPP\"]")
-            @NotNull @Size(max = 3)
+            @NotNull @Size(max = 4)
             List<@NotNull @Pattern(regexp = CANALES, message = "debe ser uno de: " + CANALES) String> canales) {
     }
 }
