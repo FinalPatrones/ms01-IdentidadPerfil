@@ -101,10 +101,10 @@ class RegistroServicioTest {
             assertThat(firma.getIp()).isEqualTo(Fixtures.IP);
         });
         assertThat(firmas.getAllValues().stream()
-            .filter(firma -> firma.getAcuerdo().equals(AceptacionAcuerdo.CLIENTE_ALPACA))
+            .filter(firma -> AceptacionAcuerdo.CLIENTE_ALPACA.equals(firma.getAcuerdo()))
             .findFirst().orElseThrow().getVersion()).isEqualTo("acuerdo-v1");
         assertThat(firmas.getAllValues().stream()
-            .filter(firma -> firma.getAcuerdo().equals(AceptacionAcuerdo.HABEAS_DATOS))
+            .filter(firma -> AceptacionAcuerdo.HABEAS_DATOS.equals(firma.getAcuerdo()))
             .findFirst().orElseThrow().getVersion()).isEqualTo("habeas-v1");
     }
 
