@@ -205,4 +205,16 @@ class PreferenciasYPerfilServicioTest {
             .isInstanceOf(PerfilNoDisponibleException.class);
         verify(outbox, never()).save(any());
     }
+
+    @Test
+    void quitarUnCanalPublicaLaFotoSoloSiCambioAlgo() {
+        when(notificaciones.borrarCanalDeUsuario(ana.getId(), CanalNotificacion.TELEGRAM)).thenReturn(2, 0);
+        when(notificaciones.deUsuario(ana.getId())).thenReturn(List.of());
+
+        preferencias.quitarCanal(ana.getId(), CanalNotificacion.TELEGRAM);
+        verify(outbox).save(any(EventoOutbox.class));
+
+        preferencias.quitarCanal(ana.getId(), CanalNotificacion.TELEGRAM);
+        verify(outbox).save(any(EventoOutbox.class));
+    }
 }

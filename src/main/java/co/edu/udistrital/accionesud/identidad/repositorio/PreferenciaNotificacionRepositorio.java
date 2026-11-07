@@ -1,5 +1,6 @@
 package co.edu.udistrital.accionesud.identidad.repositorio;
 
+import co.edu.udistrital.accionesud.identidad.dominio.CanalNotificacion;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaNotificacion;
 import java.util.List;
 import java.util.UUID;
@@ -16,4 +17,8 @@ public interface PreferenciaNotificacionRepositorio
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM PreferenciaNotificacion p WHERE p.id.usuarioId = :usuarioId")
     int borrarDeUsuario(UUID usuarioId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM PreferenciaNotificacion p WHERE p.id.usuarioId = :usuarioId AND p.id.canal = :canal")
+    int borrarCanalDeUsuario(UUID usuarioId, CanalNotificacion canal);
 }

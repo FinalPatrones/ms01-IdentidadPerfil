@@ -105,6 +105,8 @@ En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf
 | `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | `localhost`, `5672`, `ms01`, vacío | inf02; ms01 se conecta a `/critico` y a `/soporte` con el mismo usuario. |
 | `MS01_EVENTOS_CONSUMIR` | `true` | `false` apaga el consumo de `ms01.eventos` (local sin inf02). |
 | `SECRET_APP` (o `MS01_DOCUMENTO_SECRETO`) | — | **Obligatorio.** De él se derivan las llaves del cifrado del número de documento; cambiarlo deja ilegibles los documentos guardados. |
+| `TELEGRAM_ACTIVO`, `TELEGRAM_BOT_USUARIO` | `false`, vacío | Interruptor del canal y usuario del bot (Infisical `/compartidos`). |
+| `MS01_TELEGRAM_VIGENCIA_ENLACE` | `10m` | Vigencia del enlace de vinculación. |
 | `MS08_URL`, `MS08_TIMEOUT` | `http://ms08:3000`, `5s` | Envío síncrono del código MFA. |
 | `MS01_JWT_LLAVE_PRIVADA` | vacío | PEM PKCS#8 RSA. Vacío: llave temporal (los tokens mueren al reiniciar). |
 | `MS01_JWT_EMISOR`, `MS01_JWT_DURACION` | `acciones-ud-ms01`, `15m` | Claim `iss` y vigencia del access token. |
@@ -130,9 +132,9 @@ Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `t
 
 ### Pruebas de integración (Postman)
 
-`postman/ms01-identidad.postman_collection.json` (115 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → código de operación de ms06 (OTP de depósito y retiro) → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
+`postman/ms01-identidad.postman_collection.json` (132 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → código de operación de ms06 (OTP de depósito y retiro) → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
 
-Requisitos del ms01 bajo prueba: `MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com` (el `adminCorreo` del entorno), un `MS01_ADMIN_INICIAL_TELEFONO` válido y `MS01_REENVIO_ESPERA=3s` para no esperar 60 s entre envíos. Se puede correr varias veces sobre la misma base.
+Requisitos del ms01 bajo prueba: `MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com` (el `adminCorreo` del entorno), un `MS01_ADMIN_INICIAL_TELEFONO` válido y `TELEGRAM_ACTIVO=true`, `TELEGRAM_BOT_USUARIO=AccionesUDbot` y `MS01_REENVIO_ESPERA=3s` para no esperar 60 s entre envíos. Se puede correr varias veces sobre la misma base.
 
 ```bash
 make integracion MS01_URL=http://localhost:8080 MS08_URL=http://localhost:3108

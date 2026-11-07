@@ -73,7 +73,7 @@
               "});",
               "pm.test('documenta todos los endpoints del contrato', () => {",
               "  ['/auth/registro', '/auth/registro/verificar', '/auth/registro/reenviar', '/auth/login',",
-              "   '/auth/mfa/verificar', '/auth/mfa/reenviar', '/auth/token/refrescar', '/auth/logout',\n   '/auth/contrasena/recuperar', '/auth/contrasena/restablecer', '/usuarios/me', '/usuarios/me/intereses',\n   '/usuarios/me/contrasena', '/usuarios/me/preferencias/notificaciones', '/usuarios/me/preferencias/visualizacion',\n   '/usuarios/me/preferencias/operaciones', '/admin/usuarios', '/admin/usuarios/{id}', '/admin/usuarios/{id}/roles',\n   '/admin/usuarios/{id}/estado', '/interno/usuarios/{id}/datos-broker',\n   '/interno/usuarios/{id}/preferencias/operaciones', '/interno/usuarios/{id}/otp',\n   '/interno/usuarios/{id}/otp/verificar'].forEach((r) => pm.expect(d.paths).to.have.property(r));",
+              "   '/auth/mfa/verificar', '/auth/mfa/reenviar', '/auth/token/refrescar', '/auth/logout',\n   '/auth/contrasena/recuperar', '/auth/contrasena/restablecer', '/usuarios/me', '/usuarios/me/intereses',\n   '/usuarios/me/contrasena', '/usuarios/me/preferencias/notificaciones', '/usuarios/me/preferencias/visualizacion',\n   '/usuarios/me/preferencias/operaciones', '/admin/usuarios', '/admin/usuarios/{id}', '/admin/usuarios/{id}/roles',\n   '/admin/usuarios/{id}/estado', '/interno/usuarios/{id}/datos-broker',\n   '/interno/usuarios/{id}/preferencias/operaciones', '/interno/usuarios/{id}/otp',\n   '/interno/usuarios/{id}/otp/verificar',\n   '/usuarios/me/telegram', '/usuarios/me/telegram/enlace', '/interno/telegram/vinculos', '/interno/usuarios/{id}/telegram'].forEach((r) => pm.expect(d.paths).to.have.property(r));",
               "  pm.expect(d.components.securitySchemes.jwt.scheme).to.eql('bearer');",
               "});"
             ]
@@ -1937,6 +1937,367 @@
       ]
     },
     {
+      "name": "Telegram: estado sin vincular",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me/telegram",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('activo y sin vincular', () => pm.expect(pm.response.json()).to.eql({ activo: true, vinculado: false }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: elegir el canal sin vincular",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificaciones\": [\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"TELEGRAM\"\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('pide vincular', () => pm.expect(pm.response.json().errores.notificaciones).to.include('vincule'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: generar el enlace",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/usuarios/me/telegram/enlace",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json();",
+              "pm.test('enlace al bot, un solo uso', () => {",
+              "  pm.expect(d.enlace).to.match(/^https:\\/\\/t\\.me\\/[A-Za-z0-9_]+\\?start=[A-Za-z0-9_-]{32}$/);",
+              "  pm.expect(d.expiraEnSegundos).to.be.above(0);",
+              "});",
+              "pm.collectionVariables.set('telegramToken', d.enlace.split('start=')[1]);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: token mal formado (interno, bot de ms08)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/interno/telegram/vinculos",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"corto\",\n  \"chatId\": \"-100\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('señala token y chat', () => pm.expect(pm.response.json().errores).to.have.all.keys('token', 'chatId'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: token inexistente",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/interno/telegram/vinculos",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"tokenQueNoExisteEnRedis0123456789\",\n  \"chatId\": \"987654321\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: el bot completa la vinculación",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/interno/telegram/vinculos",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{telegramToken}}\",\n  \"chatId\": \"987654321\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: reusar el token",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/interno/telegram/vinculos",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{telegramToken}}\",\n  \"chatId\": \"987654321\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: estado vinculado",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me/telegram",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('vinculado', () => pm.expect(pm.response.json().vinculado).to.eql(true));",
+              "pm.test('no expone el chat', () => pm.expect(pm.response.text()).to.not.include('987654321'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: chat para ms08 (interno)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/{{usuarioId}}/telegram",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('chat', () => pm.expect(pm.response.json().chatId).to.eql('987654321'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: elegir el canal ya vinculado",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificaciones\": [\n    {\n      \"evento\": \"ORDEN_EJECUTADA\",\n      \"canales\": [\n        \"EMAIL\",\n        \"SMS\",\n        \"WHATSAPP\",\n        \"TELEGRAM\"\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('guardado', () => {",
+              "  const item = pm.response.json().notificaciones.find((n) => n.evento === 'ORDEN_EJECUTADA');",
+              "  pm.expect(item.canales).to.eql(['EMAIL', 'SMS', 'TELEGRAM', 'WHATSAPP']);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: desvincular",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/usuarios/me/telegram",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: el canal salió de las preferencias",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/me/preferencias/notificaciones",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('sin Telegram', () => pm.expect(pm.response.text()).to.not.include('TELEGRAM'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: sin chat después de desvincular (interno)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/{{usuarioId}}/telegram",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telegram: desvincular otra vez",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/usuarios/me/telegram",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Visualización predeterminada",
       "request": {
         "method": "GET",
@@ -3610,6 +3971,10 @@
     },
     {
       "key": "codigoOtp",
+      "value": ""
+    },
+    {
+      "key": "telegramToken",
       "value": ""
     }
   ]

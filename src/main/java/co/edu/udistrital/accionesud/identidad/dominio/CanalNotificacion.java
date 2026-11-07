@@ -4,5 +4,6 @@ package co.edu.udistrital.accionesud.identidad.dominio;
 public enum CanalNotificacion {
     EMAIL,
     SMS,
-    WHATSAPP
+    WHATSAPP,
+    TELEGRAM
 }

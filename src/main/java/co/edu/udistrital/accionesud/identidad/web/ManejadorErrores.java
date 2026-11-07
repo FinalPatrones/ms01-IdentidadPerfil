@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaInvalidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaVencidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
+import co.edu.udistrital.accionesud.identidad.servicio.ChatTelegramOcupadoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
@@ -11,9 +12,11 @@ import co.edu.udistrital.accionesud.identidad.servicio.CuentaNoOperaException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.DocumentoYaRegistradoException;
+import co.edu.udistrital.accionesud.identidad.servicio.EnlaceTelegramInvalidoException;
 import co.edu.udistrital.accionesud.identidad.servicio.EnviosAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilNoDisponibleException;
 import co.edu.udistrital.accionesud.identidad.servicio.ReglaAdministracionException;
+import co.edu.udistrital.accionesud.identidad.servicio.TelegramNoDisponibleException;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionInvalidaException;
@@ -87,6 +90,16 @@ public class ManejadorErrores {
     @ExceptionHandler(UsuarioNoEncontradoException.class)
     ProblemDetail noEncontrado(UsuarioNoEncontradoException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler({TelegramNoDisponibleException.class, EnlaceTelegramInvalidoException.class})
+    ProblemDetail telegramNoEncontrado(RuntimeException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(ChatTelegramOcupadoException.class)
+    ProblemDetail chatTelegramOcupado(ChatTelegramOcupadoException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
     @ExceptionHandler({IntentosMfaAgotadosException.class, EnviosAgotadosException.class})

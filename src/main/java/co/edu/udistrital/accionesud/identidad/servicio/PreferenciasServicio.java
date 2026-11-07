@@ -92,6 +92,15 @@ public class PreferenciasServicio {
         return resultado;
     }
 
+    /** Quita un canal de todos los eventos (al desvincularlo). Si cambió algo, publica E02. */
+    @Transactional
+    public void quitarCanal(UUID usuarioId, CanalNotificacion canal) {
+        Usuario usuario = buscar(usuarioId);
+        if (filasNotificacion.borrarCanalDeUsuario(usuarioId, canal) > 0) {
+            publicar(usuario, notificaciones(usuario), perfiles.findById(usuarioId).orElse(null), reloj.instant());
+        }
+    }
+
     /** Deja E02 en el outbox con la foto actual de notificaciones e intereses. */
     void publicar(Usuario usuario, PreferenciasNotificacion preferencias, Perfil perfil, Instant ahora) {
         List<Map<String, Object>> lista = new ArrayList<>();

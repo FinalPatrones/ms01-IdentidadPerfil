@@ -27,7 +27,9 @@
 | GET, PATCH | `/usuarios/me` | JWT | Consulta los datos; el PATCH cambia el nivel bursátil (los datos del bróker se corrigen por otra vía, pendiente). |
 | PUT | `/usuarios/me/contrasena` | JWT | Cambia la contraseña con la actual y cierra todas las sesiones. |
 | GET, PUT | `/usuarios/me/intereses` | JWT · inversionista | Intereses de mercado y sector; el PUT publica `PreferenciasActualizadas`. |
-| GET, PUT | `/usuarios/me/preferencias/notificaciones` | JWT | Eventos a notificar y canales (EMAIL, SMS, WHATSAPP); el PUT publica `PreferenciasActualizadas`. |
+| GET, PUT | `/usuarios/me/preferencias/notificaciones` | JWT | Eventos a notificar y canales (EMAIL, SMS, WHATSAPP, TELEGRAM); el PUT publica `PreferenciasActualizadas`. TELEGRAM exige cuenta vinculada (400) y se oculta con el canal apagado. |
+| GET, DELETE | `/usuarios/me/telegram` | JWT | Estado `{ activo, vinculado }`; el DELETE desvincula y quita el canal de las preferencias. |
+| POST | `/usuarios/me/telegram/enlace` | JWT | `201 { enlace, expiraEnSegundos }`: enlace de un solo uso al bot. 404 con el canal apagado. |
 | GET, PUT | `/usuarios/me/preferencias/visualizacion` | JWT | Tipo de vista, orden y ocultamiento de activos de menor peso. |
 | GET, PUT | `/usuarios/me/preferencias/operaciones` | JWT | Tipo de orden por defecto, límite diario y doble autorización. |
 | GET | `/admin/usuarios` | JWT · administrador | Listado paginado con filtros (rol, estado, texto). |
@@ -37,6 +39,8 @@
 | PATCH | `/admin/usuarios/{id}/estado` | JWT · administrador | ACTIVO, INACTIVO u OPERACIONES_RESTRINGIDAS; publica `UsuarioEstadoCambiado`. |
 | GET | `/interno/usuarios/{id}/datos-broker` | Red backend (ms05) | Identificación, dirección, declaraciones, origen de fondos y acuerdos firmados para abrir la cuenta en el bróker. |
 | GET | `/interno/usuarios/{id}/preferencias/operaciones` | Red backend (ms04) | Preferencias de operación del usuario (las predeterminadas si nunca las guardó). |
+| POST | `/interno/telegram/vinculos` | Red backend (ms08) | `{ token, chatId }` del bot. 204, 404 (token inválido o usado, o canal apagado) o 409 (chat de otro usuario). |
+| GET | `/interno/usuarios/{id}/telegram` | Red backend (ms08) | `{ chatId }` o 404 si no hay vínculo. Dato personal: no registrar. |
 | POST | `/interno/usuarios/{id}/otp` | Red backend (ms06) | Envía un código de un solo uso para una operación sensible (depósito o retiro), atado a una referencia. |
 | POST | `/interno/usuarios/{id}/otp/verificar` | Red backend (ms06) | Valida y consume el código de la operación. |
 
@@ -103,7 +107,7 @@ Los errores siguen RFC 9457 (`application/problem+json`, con `detail`). Los 400 
 | `PATCH /usuarios/me` | `{ nivelExperiencia }` | 200 como el GET · 400 · 409 si es un usuario interno (sin perfil). |
 | `PUT /usuarios/me/contrasena` | `{ contrasenaActual, contrasenaNueva }` | 204, borra la cookie y revoca todas las sesiones (incluida la actual) · 400 con `errores.contrasenaActual` si no coincide o `errores.contrasenaNueva` si es inválida o igual a la actual. |
 | `GET, PUT /usuarios/me/intereses` | `{ interesesMercado: 0–10 códigos ^[A-Z][A-Z0-9]{1,9}$, interesesSector: 1–20 códigos ^[A-Z][A-Z0-9_]{1,29}$ }` | 200 con los intereses ordenados · 400 · 409 usuario interno. |
-| `GET, PUT /usuarios/me/preferencias/notificaciones` | `{ notificaciones: [{ evento, canales: [EMAIL\|SMS\|WHATSAPP] (0–3) }] }` (máx. 8; un evento repetido es 400 en `notificaciones[i].evento`) | 200 `{ personalizadas, notificaciones }` con **todos** los eventos (`canales: []` = no se notifica). Mientras `personalizadas=false` rigen las predeterminadas: todos los eventos por EMAIL. Eventos: `ORDEN_EJECUTADA`, `ORDEN_RECHAZADA`, `ORDEN_CANCELADA`, `MERCADO_APERTURA`, `MERCADO_CIERRE`, `SALDO_ACTUALIZADO`, `RESUMEN_DIARIO`, `ALERTA_PRECIO`. |
+| `GET, PUT /usuarios/me/preferencias/notificaciones` | `{ notificaciones: [{ evento, canales: [EMAIL\|SMS\|WHATSAPP\|TELEGRAM] (0–4) }] }` (máx. 8; un evento repetido es 400 en `notificaciones[i].evento`) | 200 `{ personalizadas, notificaciones }` con **todos** los eventos (`canales: []` = no se notifica). Mientras `personalizadas=false` rigen las predeterminadas: todos los eventos por EMAIL. Eventos: `ORDEN_EJECUTADA`, `ORDEN_RECHAZADA`, `ORDEN_CANCELADA`, `MERCADO_APERTURA`, `MERCADO_CIERRE`, `SALDO_ACTUALIZADO`, `RESUMEN_DIARIO`, `ALERTA_PRECIO`. |
 | `GET, PUT /usuarios/me/preferencias/visualizacion` | `{ tipoVista: GRAFICO\|LISTA, orden: PESO\|NOMBRE\|RENDIMIENTO\|VALOR, ocultarMenorPeso, umbralPesoPct? (0.1–50, 2 decimales) }` | 200 · 400 (el umbral es obligatorio si `ocultarMenorPeso` y debe faltar si no). Predeterminadas: GRAFICO, PESO, sin ocultar. |
 | `GET, PUT /usuarios/me/preferencias/operaciones` | `{ tipoOrdenDefecto: MERCADO\|LIMITE\|STOP\|STOP_LIMITE, limiteDiarioUsd? (1–1000000, 2 decimales), dobleAutorizacion, umbralDobleAutUsd? (mismo rango) }` | 200 · 400 (el umbral es obligatorio si hay doble autorización, debe faltar si no y no puede superar el límite). Predeterminadas: MERCADO, sin límite, sin doble autorización. |
 | `GET /interno/usuarios/{id}/preferencias/operaciones` | — (red backend, para ms04) | 200 como el GET anterior · 404. |
