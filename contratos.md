@@ -41,6 +41,7 @@
 | GET | `/interno/usuarios/{id}/preferencias/operaciones` | Red backend (ms04) | Preferencias de operación del usuario (las predeterminadas si nunca las guardó). |
 | POST | `/interno/telegram/vinculos` | Red backend (ms08) | `{ token, chatId }` del bot. 204, 404 (token inválido o usado, o canal apagado) o 409 (chat de otro usuario). |
 | GET | `/interno/usuarios/{id}/telegram` | Red backend (ms08) | `{ chatId }` o 404 si no hay vínculo. Dato personal: no registrar. |
+| GET | `/interno/usuarios/{id}/contacto` | Red backend (ms08) | `{ usuarioId, nombre, correo, telefono }` o 404. Para los avisos por el canal preferido cuando ms08 no tiene el contacto de `UsuarioRegistrado`. Dato personal: no registrar. |
 | POST | `/interno/usuarios/{id}/otp` | Red backend (ms06) | Envía un código de un solo uso para una operación sensible (depósito o retiro), atado a una referencia. |
 | POST | `/interno/usuarios/{id}/otp/verificar` | Red backend (ms06) | Valida y consume el código de la operación. |
 
@@ -146,6 +147,7 @@ Expuestas a otros servicios (red backend):
 | Consumidor | Interfaz | Motivo |
 |---|---|---|
 | ms05 | `GET /interno/usuarios/{id}/datos-broker` | Datos personales para abrir la cuenta en Alpaca; no viajan en `UsuarioRegistrado` porque el evento se copia a `/soporte`. |
+| ms08 | `GET /interno/usuarios/{id}/contacto` | Correo y teléfono para avisar por el canal preferido (S5-02) a quien no llegó por `UsuarioRegistrado`. |
 | ms04 | `GET /interno/usuarios/{id}/preferencias/operaciones` | Tipo de orden por defecto, límite diario y doble autorización (HU-32). |
 | ms06 | `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` | Código de un solo uso de depósitos y retiros (HU-33). |
 
