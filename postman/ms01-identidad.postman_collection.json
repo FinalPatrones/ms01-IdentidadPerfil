@@ -547,6 +547,50 @@
       ]
     },
     {
+      "name": "Contacto para ms08 (interno)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/{{usuarioId}}/contacto",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 con nombre, correo y teléfono, sin JWT', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const c = pm.response.json();",
+              "  pm.expect(c.usuarioId).to.eql(pm.collectionVariables.get('usuarioId') || pm.environment.get('usuarioId'));",
+              "  pm.expect(c).to.have.all.keys('usuarioId', 'nombre', 'correo', 'telefono');",
+              "  pm.expect(c.telefono).to.match(/^\\+\\d{8,15}$/);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contacto de un usuario inexistente",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/interno/usuarios/00000000-0000-0000-0000-000000000000/contacto",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => {",
+              "  pm.response.to.have.status(404);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "Login con contraseña incorrecta",
       "request": {
         "method": "POST",
