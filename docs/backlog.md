@@ -6,6 +6,9 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 12-nov · **Corrección de los datos que rechaza Alpaca** (HU-08 CA3): `CuentaBrokerCreada` con `estado: REJECTED` guarda `motivo`, `campos` e `interno` (migración V8); `GET/PUT /usuarios/me/datos-broker` con el documento enmascarado; el PUT publica `DatosBrokerActualizados` (E34) y deja la cuenta en `CORRECCION_ENVIADA`. Rama `feat/ms01/perfil/correccion-datos-broker`. Apunte `2026-11-12-correccion-datos-broker.md`.
+- [ ] Corrección de datos con la cuenta ya ACTIVA (hoy 409): requiere `PATCH /v1/accounts/{id}` en ms05.
+- [ ] Cambio de correo y teléfono con verificación (HU-13 CA3).
 - [x] 05-nov · Vinculación con Telegram (ext08): enlace de un solo uso, chat en `usuario_telegram`, canal `TELEGRAM` en preferencias, apagable con `TELEGRAM_ACTIVO`. Apunte `2026-11-05-vinculacion-telegram.md`.
 - [x] 04-nov · **Código de un solo uso para operaciones sensibles** (S4-02c · AUD-195, apoyo de AUD-218; rama `feat/ms01/identidad/otp-operaciones`, sin commit). `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` para ms06 (depósito y retiro), con el mecanismo del MFA, el código atado a operación + referencia (monto) y consumo atómico. Apunte `docs/apuntes/2026-11-04-otp-operaciones.md`. 216 pruebas (94,6 %) y 15 peticiones nuevas en Postman.
 - [x] 02-nov · **Cierre del servicio** (rama `feat/ms01/identidad/sesion-perfil-administracion-eventos`, sin commit). Apunte `docs/apuntes/2026-11-02-sesion-perfil-administracion-eventos.md`:

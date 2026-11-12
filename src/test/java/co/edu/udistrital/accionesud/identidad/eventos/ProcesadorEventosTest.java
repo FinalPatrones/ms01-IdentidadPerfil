@@ -148,6 +148,46 @@ class ProcesadorEventosTest {
     }
 
     @Test
+    void cuentaBrokerRechazadaGuardaElMotivoYLosCampos() {
+        assertThat(procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
+            ",\"cuentaExternaId\":null,\"estado\":\"REJECTED\",\"motivo\":\"state must contain only alphanumeric\""
+                + ",\"campos\":[\"direccion.departamento\"],\"interno\":false")))
+            .isEqualTo(Resultado.APLICADO);
+        assertThat(perfil.getCuentaBrokerEstado()).isEqualTo("REJECTED");
+        assertThat(perfil.getCuentaBrokerId()).isNull();
+        assertThat(perfil.getCuentaBrokerMotivo()).startsWith("state must");
+        assertThat(perfil.getCuentaBrokerCampos()).containsExactly("direccion.departamento");
+        assertThat(perfil.isCuentaBrokerInterno()).isFalse();
+        assertThat(perfil.puedeCorregirDatosBroker()).isTrue();
+
+        // Luego Alpaca la abre: se limpia el rechazo.
+        assertThat(procesador.procesar(evento("CuentaBrokerCreada", DESPUES.plusSeconds(60),
+            ",\"cuentaExternaId\":\"acc-1\",\"estado\":\"SUBMITTED\""))).isEqualTo(Resultado.APLICADO);
+        assertThat(perfil.getCuentaBrokerMotivo()).isNull();
+        assertThat(perfil.getCuentaBrokerCampos()).isEmpty();
+        assertThat(perfil.puedeCorregirDatosBroker()).isFalse();
+    }
+
+    @Test
+    void cuentaBrokerRechazadaSinCamposEsInterna() {
+        assertThat(procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
+            ",\"estado\":\"REJECTED\",\"motivo\":\"invalid agreement\",\"interno\":true")))
+            .isEqualTo(Resultado.APLICADO);
+        assertThat(perfil.isCuentaBrokerInterno()).isTrue();
+        assertThat(perfil.getCuentaBrokerCampos()).isEmpty();
+    }
+
+    @Test
+    void camposDelRechazoFueraDelContratoSonInvalidos() {
+        assertThatThrownBy(() -> procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
+            ",\"estado\":\"REJECTED\",\"campos\":[\"<script>\"]"))).isInstanceOf(EventoInvalidoException.class);
+        assertThatThrownBy(() -> procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
+            ",\"estado\":\"REJECTED\",\"campos\":\"nombre\""))).isInstanceOf(EventoInvalidoException.class);
+        assertThatThrownBy(() -> procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
+            ",\"estado\":\"REJECTED\",\"campos\":[1]"))).isInstanceOf(EventoInvalidoException.class);
+    }
+
+    @Test
     void cuentaBrokerFueraDelContratoEsInvalida() {
         assertThatThrownBy(() -> procesador.procesar(evento("CuentaBrokerCreada", DESPUES,
             ",\"cuentaExternaId\":\"acc\",\"estado\":\"active\""))).isInstanceOf(EventoInvalidoException.class);

@@ -138,6 +138,13 @@ public class Usuario {
         actualizadoEn = ahora;
     }
 
+    /** Corrección del nombre que rechazó el bróker (HU-08 CA3). */
+    public void corregirNombre(String nuevoNombre, String nuevoApellido, Instant ahora) {
+        nombre = nuevoNombre.trim();
+        apellido = nuevoApellido.trim();
+        actualizadoEn = ahora;
+    }
+
     public void cambiarContrasena(String nuevoHash, Instant ahora) {
         hashContrasena = nuevoHash;
         actualizadoEn = ahora;

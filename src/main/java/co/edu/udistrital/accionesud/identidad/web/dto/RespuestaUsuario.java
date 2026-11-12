@@ -26,13 +26,29 @@ public record RespuestaUsuario(
             usuario.getRoles().stream().map(Rol::name).sorted().toList(), usuario.getEstado().name(),
             usuario.getCreadoEn(), vista.premium(), perfil == null ? null : new PerfilBursatil(
                 perfil.getNivel().name(), perfil.getPremiumHasta(), perfil.getCuentaBrokerEstado(),
-                List.copyOf(perfil.getInteresesMercado()), List.copyOf(perfil.getInteresesSector())));
+                rechazoDe(perfil), List.copyOf(perfil.getInteresesMercado()),
+                List.copyOf(perfil.getInteresesSector())));
     }
 
-    /** Nivel, premium hasta, estado de la cuenta en Alpaca (de ms05) e intereses. */
+    private static RechazoCuenta rechazoDe(Perfil perfil) {
+        if (!Perfil.RECHAZADA.equals(perfil.getCuentaBrokerEstado())) {
+            return null;
+        }
+        return new RechazoCuenta(perfil.getCuentaBrokerMotivo(), List.copyOf(perfil.getCuentaBrokerCampos()),
+            perfil.isCuentaBrokerInterno());
+    }
+
+    /**
+     * Nivel, premium hasta, estado de la cuenta en Alpaca (de ms05), el rechazo si lo hubo e
+     * intereses. {@code cuentaBrokerEstado} puede ser también {@code CORRECCION_ENVIADA}.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PerfilBursatil(
-            String nivelExperiencia, Instant premiumHasta, String cuentaBrokerEstado, List<String> interesesMercado,
-            List<String> interesesSector) {
+            String nivelExperiencia, Instant premiumHasta, String cuentaBrokerEstado,
+            RechazoCuenta cuentaBrokerRechazo, List<String> interesesMercado, List<String> interesesSector) {
+    }
+
+    /** Por qué Alpaca rechazó la cuenta y qué corregir en {@code PUT /usuarios/me/datos-broker}. */
+    public record RechazoCuenta(String motivo, List<String> campos, boolean interno) {
     }
 }
