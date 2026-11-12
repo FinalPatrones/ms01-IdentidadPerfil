@@ -2,6 +2,8 @@ package co.edu.udistrital.accionesud.identidad.eventos;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -37,6 +39,31 @@ public record EventoRecibido(UUID eventId, String tipo, Instant ocurridoEn, Json
 
     public Instant instante(String campo) {
         return instante(cuerpo, campo);
+    }
+
+    /** Arreglo de textos; vacío si el campo falta o es nulo. */
+    public List<String> textos(String campo) {
+        JsonNode valor = cuerpo.path(campo);
+        if (valor.isMissingNode() || valor.isNull()) {
+            return List.of();
+        }
+        if (!valor.isArray()) {
+            throw new EventoInvalidoException("el campo " + campo + " debe ser un arreglo");
+        }
+        List<String> textos = new ArrayList<>();
+        for (JsonNode elemento : valor) {
+            if (!elemento.isString()) {
+                throw new EventoInvalidoException("el campo " + campo + " solo admite textos");
+            }
+            textos.add(elemento.stringValue());
+        }
+        return textos;
+    }
+
+    /** {@code false} si el campo falta o es nulo. */
+    public boolean booleanoOpcional(String campo) {
+        JsonNode valor = cuerpo.path(campo);
+        return valor.isBoolean() && valor.booleanValue();
     }
 
     public boolean booleano(String campo) {

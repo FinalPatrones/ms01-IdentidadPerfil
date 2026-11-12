@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaVencidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.ChatTelegramOcupadoException;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionNoPermitidaException;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
@@ -112,7 +113,8 @@ public class ManejadorErrores {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 
-    @ExceptionHandler({PerfilNoDisponibleException.class, ReglaAdministracionException.class})
+    @ExceptionHandler({PerfilNoDisponibleException.class, ReglaAdministracionException.class,
+        CorreccionNoPermitidaException.class})
     ProblemDetail conflicto(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }

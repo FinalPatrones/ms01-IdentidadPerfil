@@ -10,7 +10,9 @@ import co.edu.udistrital.accionesud.identidad.servicio.EstadoServicio;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,8 @@ public class ProcesadorEventos {
 
     private static final Pattern ESTADO_CUENTA = Pattern.compile("^[A-Z_]{2,30}$");
     private static final int LARGO_CUENTA = 64;
+    private static final int LARGO_MOTIVO = 500;
+    private static final Pattern CAMPO_FORMULARIO = Pattern.compile("^[a-zA-Z.]{2,40}$");
     private static final String USUARIO_ID = "usuarioId";
     private static final String PERIODO_FIN = "periodoFin";
 
@@ -106,20 +110,37 @@ public class ProcesadorEventos {
         return Resultado.APLICADO;
     }
 
-    /** E15: guarda la referencia y el estado de la cuenta en Alpaca. */
+    /**
+     * E15: guarda la referencia y el estado de la cuenta en Alpaca. Con {@code estado: REJECTED}
+     * (12-nov) no hay cuenta: se guardan el motivo y los campos que el usuario debe corregir.
+     */
     private Resultado cuentaBroker(EventoRecibido evento) {
-        String cuenta = evento.texto("cuentaExternaId");
         String estado = evento.texto("estado");
-        if (cuenta.length() > LARGO_CUENTA || !ESTADO_CUENTA.matcher(estado).matches()) {
+        boolean rechazada = Perfil.RECHAZADA.equals(estado);
+        String cuenta = rechazada ? evento.textoOpcional("cuentaExternaId") : evento.texto("cuentaExternaId");
+        if (cuenta != null && cuenta.length() > LARGO_CUENTA || !ESTADO_CUENTA.matcher(estado).matches()) {
             throw new EventoInvalidoException("cuentaExternaId o estado fuera del contrato");
         }
+        Perfil.RechazoBroker rechazo = rechazada ? rechazoDe(evento) : Perfil.RechazoBroker.NINGUNO;
         Optional<Perfil> perfil = perfiles.findById(evento.uuid(USUARIO_ID));
         if (perfil.isEmpty()
-                || !perfil.get().aplicarCuentaBroker(cuenta, estado, evento.ocurridoEn(), reloj.instant())) {
+                || !perfil.get().aplicarCuentaBroker(cuenta, estado, rechazo, evento.ocurridoEn(), reloj.instant())) {
             return Resultado.IGNORADO;
         }
         perfiles.save(perfil.get());
         return Resultado.APLICADO;
+    }
+
+    /** Motivo (recortado), campos del formulario y si el rechazo es interno. */
+    private static Perfil.RechazoBroker rechazoDe(EventoRecibido evento) {
+        List<String> campos = evento.textos("campos");
+        if (campos.stream().anyMatch(c -> !CAMPO_FORMULARIO.matcher(c).matches())) {
+            throw new EventoInvalidoException("campos fuera del contrato");
+        }
+        String motivo = evento.textoOpcional("motivo");
+        return new Perfil.RechazoBroker(
+            motivo == null ? null : motivo.substring(0, Math.min(motivo.length(), LARGO_MOTIVO)),
+            Set.copyOf(campos), evento.booleanoOpcional("interno"));
     }
 
     private static Resultado aplicado(boolean cambio) {

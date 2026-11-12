@@ -25,6 +25,10 @@ import java.util.UUID;
 @Table(name = "perfil")
 public class Perfil {
 
+    /** Estado mientras ms05 reintenta la cuenta con los datos corregidos (no es de Alpaca). */
+    public static final String CORRECCION_ENVIADA = "CORRECCION_ENVIADA";
+    public static final String RECHAZADA = "REJECTED";
+
     @Id
     @Column(name = "usuario_id")
     private UUID usuarioId;
@@ -47,6 +51,21 @@ public class Perfil {
 
     @Column(name = "cuenta_broker_actualizado_en")
     private Instant cuentaBrokerActualizadoEn;
+
+    /** Motivo del rechazo de Alpaca; {@code null} si la cuenta no está rechazada. */
+    @Column(name = "cuenta_broker_motivo", length = 500)
+    private String cuentaBrokerMotivo;
+
+    /** El rechazo no depende de los datos del usuario: lo corrige el equipo. */
+    @Column(name = "cuenta_broker_interno", nullable = false)
+    private boolean cuentaBrokerInterno;
+
+    /** Campos del formulario de corrección que Alpaca objetó ({@code direccion.departamento}…). */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "perfil_cuenta_broker_campo", joinColumns = @JoinColumn(name = "usuario_id"))
+    @Column(name = "campo")
+    @SuppressWarnings("PMD.ImmutableField") // Hibernate la reemplaza por su PersistentSet al cargar.
+    private Set<String> cuentaBrokerCampos = new TreeSet<>();
 
     @Column(name = "actualizado_en", nullable = false)
     private Instant actualizadoEn;
@@ -105,14 +124,59 @@ public class Perfil {
 
     /** Proyección de CuentaBrokerCreada (ms05), con el mismo descarte de eventos viejos. */
     public boolean aplicarCuentaBroker(String cuentaId, String estado, Instant ocurridoEn, Instant ahora) {
+        return aplicarCuentaBroker(cuentaId, estado, RechazoBroker.NINGUNO, ocurridoEn, ahora);
+    }
+
+    /**
+     * Igual, con el rechazo de Alpaca (E15 con {@code estado: REJECTED}). Un estado distinto
+     * de rechazo limpia el motivo y los campos. Un rechazo no borra la referencia de una
+     * cuenta que ya existía.
+     */
+    public boolean aplicarCuentaBroker(
+            String cuentaId, String estado, RechazoBroker rechazo, Instant ocurridoEn, Instant ahora) {
         if (cuentaBrokerActualizadoEn != null && ocurridoEn.isBefore(cuentaBrokerActualizadoEn)) {
             return false;
         }
-        cuentaBrokerId = cuentaId;
+        if (cuentaId != null) {
+            cuentaBrokerId = cuentaId;
+        }
         cuentaBrokerEstado = estado;
+        aplicarRechazo(rechazo);
         cuentaBrokerActualizadoEn = ocurridoEn;
         actualizadoEn = ahora;
         return true;
+    }
+
+    /** El usuario corrigió sus datos: queda en revisión hasta que ms05 informe el resultado. */
+    public void marcarCorreccionEnviada(Instant ahora) {
+        cuentaBrokerEstado = CORRECCION_ENVIADA;
+        aplicarRechazo(RechazoBroker.NINGUNO);
+        cuentaBrokerActualizadoEn = ahora;
+        actualizadoEn = ahora;
+    }
+
+    private void aplicarRechazo(RechazoBroker rechazo) {
+        cuentaBrokerMotivo = rechazo.motivo();
+        cuentaBrokerInterno = rechazo.interno();
+        cuentaBrokerCampos.clear();
+        cuentaBrokerCampos.addAll(rechazo.campos());
+    }
+
+    /** Puede corregir los datos del bróker mientras Alpaca no le haya abierto la cuenta. */
+    public boolean puedeCorregirDatosBroker() {
+        return cuentaBrokerId == null;
+    }
+
+    public String getCuentaBrokerMotivo() {
+        return cuentaBrokerMotivo;
+    }
+
+    public boolean isCuentaBrokerInterno() {
+        return cuentaBrokerInterno;
+    }
+
+    public Set<String> getCuentaBrokerCampos() {
+        return Collections.unmodifiableSet(cuentaBrokerCampos);
     }
 
     public boolean esPremium(Instant ahora) {
@@ -145,5 +209,15 @@ public class Perfil {
 
     public Set<String> getInteresesSector() {
         return Collections.unmodifiableSet(interesesSector);
+    }
+
+    /** Rechazo informado por ms05: motivo, campos objetados y si lo corrige el equipo. */
+    public record RechazoBroker(String motivo, Set<String> campos, boolean interno) {
+
+        public static final RechazoBroker NINGUNO = new RechazoBroker(null, Set.of(), false);
+
+        public RechazoBroker {
+            campos = Set.copyOf(campos);
+        }
     }
 }

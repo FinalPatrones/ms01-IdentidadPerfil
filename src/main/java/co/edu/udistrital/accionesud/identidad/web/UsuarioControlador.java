@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.identidad.web;
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
@@ -10,8 +11,10 @@ import co.edu.udistrital.accionesud.identidad.servicio.TelegramServicio;
 import co.edu.udistrital.accionesud.identidad.web.dto.InteresesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.NotificacionesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.OperacionesDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaMisDatosBroker;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaUsuario;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudCambioContrasenaDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudDatosBrokerDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudNivelDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.VisualizacionDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,14 +51,17 @@ public class UsuarioControlador {
     private final ContrasenaServicio contrasenas;
     private final TelegramServicio telegram;
     private final CookieSesion cookie;
+    private final CorreccionDatosBrokerServicio correcciones;
 
     public UsuarioControlador(PerfilServicio perfiles, PreferenciasServicio preferencias,
-            ContrasenaServicio contrasenas, TelegramServicio telegram, CookieSesion cookie) {
+            ContrasenaServicio contrasenas, TelegramServicio telegram, CookieSesion cookie,
+            CorreccionDatosBrokerServicio correcciones) {
         this.perfiles = perfiles;
         this.preferencias = preferencias;
         this.contrasenas = contrasenas;
         this.telegram = telegram;
         this.cookie = cookie;
+        this.correcciones = correcciones;
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Consultar mis datos",
@@ -67,9 +73,36 @@ public class UsuarioControlador {
         return RespuestaUsuario.de(perfiles.obtener(usuario(token)));
     }
 
+    @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Consultar mis datos del bróker",
+        description = "Los datos con que se pidió la cuenta en Alpaca (documento enmascarado), el estado de la "
+            + "cuenta y, si Alpaca la rechazó, el motivo y los campos a corregir (HU-08 CA3).")
+    @ApiResponse(responseCode = "200", description = "Datos y estado de la cuenta")
+    @ApiResponse(responseCode = "401", description = "Sin token o token inválido")
+    @ApiResponse(responseCode = "409", description = SIN_PERFIL)
+    @GetMapping("/datos-broker")
+    public RespuestaMisDatosBroker datosBroker(@Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
+        return RespuestaMisDatosBroker.de(correcciones.obtener(usuario(token)));
+    }
+
+    @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Corregir mis datos del bróker",
+        description = "Corrige los datos que Alpaca rechazó y vuelve a pedir la cuenta: publica "
+            + "DatosBrokerActualizados y la cuenta queda CORRECCION_ENVIADA hasta que ms05 informe el resultado. "
+            + "Solo mientras Alpaca no haya abierto la cuenta (HU-08 CA3).")
+    @ApiResponse(responseCode = "200", description = "Datos corregidos; la cuenta se vuelve a pedir")
+    @ApiResponse(responseCode = "400", description = "Datos inválidos (`errores` por campo)")
+    @ApiResponse(responseCode = "401", description = "Sin token o token inválido")
+    @ApiResponse(responseCode = "409",
+        description = "La cuenta en Alpaca ya existe, el documento pertenece a otro usuario o es un usuario interno")
+    @PutMapping("/datos-broker")
+    public RespuestaMisDatosBroker corregirDatosBroker(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token,
+            @Valid @RequestBody SolicitudDatosBrokerDto cuerpo) {
+        return RespuestaMisDatosBroker.de(correcciones.corregir(usuario(token), cuerpo.aCorreccion()));
+    }
+
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Actualizar mi nivel bursátil",
-        description = "Los datos que exige el bróker (nombre, documento, dirección…) se corrigen con ms05 "
-            + "(HU-08 CA3, pendiente); el correo y el teléfono, con verificación (HU-13 CA3, pendiente).")
+        description = "Los datos que exige el bróker se corrigen en PUT /usuarios/me/datos-broker; "
+            + "el correo y el teléfono, con verificación (HU-13 CA3, pendiente).")
     @ApiResponse(responseCode = "200", description = "Datos actualizados")
     @ApiResponse(responseCode = "400", description = "Nivel inválido")
     @ApiResponse(responseCode = "409", description = SIN_PERFIL)

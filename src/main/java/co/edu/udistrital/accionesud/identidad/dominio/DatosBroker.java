@@ -127,8 +127,33 @@ public class DatosBroker {
         this.origenFondos = EnumSet.copyOf(origenFondos);
     }
 
+    /**
+     * Corrección de los datos que rechazó el bróker (HU-08 CA3). {@code documento} es
+     * {@code null} si el número no cambia (solo puede cambiar el tipo junto con el número).
+     */
+    public void corregir(Identificacion identificacion, DocumentoProtegido documento, Direccion direccion) {
+        if (documento != null) {
+            this.tipoDocumento = identificacion.tipoDocumento();
+            this.numeroDocumentoCifrado = documento.cifrado();
+            this.huellaDocumento = documento.huella();
+        }
+        this.fechaNacimiento = identificacion.fechaNacimiento();
+        this.paisCiudadania = identificacion.paisCiudadania();
+        this.paisNacimiento = identificacion.paisNacimiento();
+        this.paisResidenciaFiscal = identificacion.paisResidenciaFiscal();
+        this.linea = direccion.linea().trim();
+        this.ciudad = direccion.ciudad().trim();
+        this.departamento = direccion.departamento().trim();
+        this.codigoPostal = direccion.codigoPostal().trim();
+        this.paisDireccion = direccion.pais();
+    }
+
     public UUID getUsuarioId() {
         return usuarioId;
+    }
+
+    public TipoDocumento getTipoDocumento() {
+        return tipoDocumento;
     }
 
     /** Identificación con el número ya descifrado por quien llama. */

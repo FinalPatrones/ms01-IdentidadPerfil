@@ -26,6 +26,7 @@ import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.config.SeguridadConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.CanalNotificacion;
 import co.edu.udistrital.accionesud.identidad.dominio.CertificacionComisionista;
+import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.EventoNotificable;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
@@ -34,6 +35,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.Perfil;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaVisualizacion;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
+import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoOrden;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoVista;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
@@ -42,6 +44,10 @@ import co.edu.udistrital.accionesud.identidad.jwt.JwtConfig;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio.DetalleUsuario;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio.VistaDatosBroker;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionNoPermitidaException;
+import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicioTestAcceso;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilNoDisponibleException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
@@ -101,6 +107,9 @@ class UsuarioYAdminControladorTest {
     @MockitoBean
     private ListaRevocacion revocacion;
 
+    @MockitoBean
+    private CorreccionDatosBrokerServicio correcciones;
+
     private Usuario ana;
     private Usuario admin;
     private String tokenAna;
@@ -142,6 +151,61 @@ class UsuarioYAdminControladorTest {
             .andExpect(jsonPath("$.perfil.nivelExperiencia").value("INTERMEDIO"))
             .andExpect(jsonPath("$.perfil.interesesMercado[0]").value("NASDAQ"))
             .andExpect(jsonPath("$", not(hasKey("hashContrasena"))));
+    }
+
+    // Datos del bróker (HU-08 CA3) -----------------------------------------------
+
+    private static final String CORRECCION = """
+        {"nombre":"Ana","apellido":"Pérez","identificacion":{"tipoDocumento":"CC","numeroDocumento":"",
+         "fechaNacimiento":"1990-01-15","paisCiudadania":"COL","paisNacimiento":"COL","paisResidenciaFiscal":"COL"},
+         "direccion":{"linea":"Calle 1 # 2-3","ciudad":"Bogota","departamento":"Bogota DC","codigoPostal":"110111",
+         "pais":"COL"}}""";
+
+    @Test
+    void misDatosDelBrokerMuestranElRechazoYElDocumentoEnmascarado() throws Exception {
+        Perfil perfil = new Perfil(ana.getId(), NivelExperiencia.INTERMEDIO, Set.of(), Set.of("TECNOLOGIA"),
+            Fixtures.AHORA);
+        perfil.aplicarCuentaBroker(null, Perfil.RECHAZADA, new Perfil.RechazoBroker(
+            "state must contain only alphanumeric", Set.of("direccion.departamento"), false),
+            Fixtures.AHORA, Fixtures.AHORA);
+        DatosBroker datos = DatosBrokerServicioTestAcceso.datos(ana);
+        when(correcciones.obtener(ana.getId())).thenReturn(new VistaDatosBroker(ana, perfil, datos,
+            new DatosBroker.Identificacion(TipoDocumento.CC, "*******756", LocalDate.of(1990, 1, 15), "COL", "COL",
+                "COL")));
+        when(perfiles.obtener(ana.getId())).thenReturn(new VistaUsuario(ana, perfil, Fixtures.AHORA));
+
+        mvc.perform(conAna(get("/usuarios/me/datos-broker")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.identificacion.numeroDocumento").value("*******756"))
+            .andExpect(jsonPath("$.cuentaBrokerEstado").value("REJECTED"))
+            .andExpect(jsonPath("$.rechazo.campos[0]").value("direccion.departamento"))
+            .andExpect(jsonPath("$.corregible").value(true));
+        mvc.perform(conAna(get("/usuarios/me")))
+            .andExpect(jsonPath("$.perfil.cuentaBrokerRechazo.motivo").value("state must contain only alphanumeric"));
+    }
+
+    @Test
+    void corregirMisDatosDelBrokerValidaYResponde409SiLaCuentaYaExiste() throws Exception {
+        Perfil perfil = new Perfil(ana.getId(), NivelExperiencia.INTERMEDIO, Set.of(), Set.of("TECNOLOGIA"),
+            Fixtures.AHORA);
+        perfil.marcarCorreccionEnviada(Fixtures.AHORA);
+        DatosBroker datos = DatosBrokerServicioTestAcceso.datos(ana);
+        when(correcciones.corregir(eq(ana.getId()), any())).thenReturn(new VistaDatosBroker(ana, perfil, datos,
+            new DatosBroker.Identificacion(TipoDocumento.CC, "*******756", LocalDate.of(1990, 1, 15), "COL", "COL",
+                "COL")));
+
+        mvc.perform(json(conAna(put("/usuarios/me/datos-broker")), CORRECCION))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.cuentaBrokerEstado").value("CORRECCION_ENVIADA"))
+            .andExpect(jsonPath("$", not(hasKey("rechazo"))));
+        mvc.perform(json(conAna(put("/usuarios/me/datos-broker")), CORRECCION.replace("\"CC\"", "\"RUT\"")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errores['identificacion.tipoDocumento']").exists());
+
+        when(correcciones.corregir(eq(ana.getId()), any())).thenThrow(new CorreccionNoPermitidaException());
+        mvc.perform(json(conAna(put("/usuarios/me/datos-broker")), CORRECCION))
+            .andExpect(status().isConflict());
+        mvc.perform(json(put("/usuarios/me/datos-broker"), CORRECCION)).andExpect(status().isUnauthorized());
     }
 
     @Test

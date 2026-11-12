@@ -24,7 +24,8 @@
 | POST | `/auth/contrasena/restablecer` | Público | Cambia la contraseña con el código y cierra todas las sesiones. |
 | GET | `/auth/verificar` | Gateway (inf01) | Subpetición `auth_request`: valida firma, expiración y revocación del token. |
 | GET | `/.well-known/jwks.json` | Público | Llaves públicas para validar los JWT. |
-| GET, PATCH | `/usuarios/me` | JWT | Consulta los datos; el PATCH cambia el nivel bursátil (los datos del bróker se corrigen por otra vía, pendiente). |
+| GET, PATCH | `/usuarios/me` | JWT | Consulta los datos; el PATCH cambia el nivel bursátil. `perfil.cuentaBrokerRechazo { motivo, campos[], interno }` aparece si Alpaca rechazó la cuenta. |
+| GET, PUT | `/usuarios/me/datos-broker` | JWT · inversionista | Datos con que se pidió la cuenta en Alpaca (documento enmascarado: `*******756`), `cuentaBrokerEstado`, `rechazo` y `corregible`. El PUT `{ nombre, apellido, identificacion { tipoDocumento, numeroDocumento (vacío = no cambia), fechaNacimiento, paisCiudadania, paisNacimiento, paisResidenciaFiscal }, direccion { linea, ciudad, departamento, codigoPostal, pais } }` guarda la corrección, deja la cuenta en `CORRECCION_ENVIADA` y publica `DatosBrokerActualizados`. 409 si Alpaca ya abrió la cuenta o el documento es de otro usuario (HU-08 CA3, 12-nov). |
 | PUT | `/usuarios/me/contrasena` | JWT | Cambia la contraseña con la actual y cierra todas las sesiones. |
 | GET, PUT | `/usuarios/me/intereses` | JWT · inversionista | Intereses de mercado y sector; el PUT publica `PreferenciasActualizadas`. |
 | GET, PUT | `/usuarios/me/preferencias/notificaciones` | JWT | Eventos a notificar y canales (EMAIL, SMS, WHATSAPP, TELEGRAM); el PUT publica `PreferenciasActualizadas`. TELEGRAM exige cuenta vinculada (400) y se oculta con el canal apagado. |
@@ -158,8 +159,9 @@ Expuestas a otros servicios (red backend):
 | `UsuarioRegistrado` | `/critico` → `/soporte` | ms05, ms08, ms09, ms10 |
 | `PreferenciasActualizadas` | `/soporte` (directo) | ms08, ms09, ms10 |
 | `UsuarioEstadoCambiado` | `/critico` → `/soporte` | ms04, ms08, ms09, ms13 |
+| `DatosBrokerActualizados` (E34, 12-nov) | `/critico` → `/soporte` | ms05 (reintenta la cuenta en Alpaca), ms09 |
 
-`PreferenciasActualizadas` (E02) lleva la foto completa: `{ usuarioId, notificaciones: [{ evento, canales }] con los 8 eventos, interesesMercado, interesesSector }`; sale al guardar notificaciones o intereses. Mientras un usuario nunca lo haya publicado, ms08 debe aplicar las predeterminadas (todo por EMAIL). `UsuarioEstadoCambiado` (E03): `{ usuarioId, estadoAnterior, estadoNuevo, motivo, actorId }`, con `actorId: null` cuando el cambio viene de un evento de ms09.
+`PreferenciasActualizadas` (E02) lleva la foto completa: `{ usuarioId, notificaciones: [{ evento, canales }] con los 8 eventos, interesesMercado, interesesSector }`; sale al guardar notificaciones o intereses. Mientras un usuario nunca lo haya publicado, ms08 debe aplicar las predeterminadas (todo por EMAIL). `UsuarioEstadoCambiado` (E03): `{ usuarioId, estadoAnterior, estadoNuevo, motivo, actorId }`, con `actorId: null` cuando el cambio viene de un evento de ms09. `DatosBrokerActualizados` (E34): `{ usuarioId }`, sin datos personales; ms05 los vuelve a pedir a `/interno/usuarios/{id}/datos-broker`.
 
 ## Eventos consumidos
 
@@ -171,4 +173,4 @@ Cola `ms01.eventos` de `/critico` (la declara inf05). Cada `eventId` se registra
 | `RestriccionLevantada` | ms09 | OPERACIONES_RESTRINGIDAS → ACTIVO y publica E03. |
 | `SuscripcionActivada` | ms11 | `perfil.premium_hasta = periodoFin`; revoca los access tokens para que el siguiente lleve `premium: true`. |
 | `SuscripcionCancelada` | ms11 | `premium_hasta = periodoFin` si `cancelarAlFinal`, si no `ocurridoEn`; revoca los access tokens. |
-| `CuentaBrokerCreada` | ms05 | Guarda `cuentaExternaId` y `estado` (`^[A-Z_]{2,30}$`) en el perfil. |
+| `CuentaBrokerCreada` | ms05 | Guarda `cuentaExternaId` y `estado` (`^[A-Z_]{2,30}$`) en el perfil. Con `estado: REJECTED` (12-nov) `cuentaExternaId` puede ser `null` y se guardan `motivo` (hasta 500), `campos` (`^[a-zA-Z.]{2,40}$`, tabla `perfil_cuenta_broker_campo`) e `interno`; cualquier otro estado los limpia. |
