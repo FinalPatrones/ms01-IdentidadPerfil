@@ -45,6 +45,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Pendiente
 
+- [ ] 14-nov · **Foto de perfil y avatar de color (AUD-232, S6-23 · HU-13 CA4–CA6).** Tabla `usuario_avatar`, SVG circular con color derivado del UUID en db21 (`avatares`), `PUT/DELETE /usuarios/me/avatar` (PNG, JPG/JPEG, WebP → PNG 256 × 256 recortado en círculo con transparencia), `GET /usuarios/{id}/avatar` con visibilidad comisionista ↔ cliente (ms12), reconciliador, dependencias TwelveMonkeys `imageio-webp` e `imageio-jpeg`. Contrato en `contratos.md`; protocolo en `ProyectoFinal/docs/apuntes/2026-11-14-foto-perfil-avatar.md`.
+
 - [ ] Infisical `/ms01`: `MS01_ADMIN_INICIAL_CORREO` y `MS01_ADMIN_INICIAL_TELEFONO` para crear el primer administrador en la VPS (el asistente no puede escribir en Infisical).
 - [ ] Corrección de datos del bróker tras un rechazo y evento `DatosIdentificacionActualizados` (HU-08 CA3; aprobado dejarlo para después). Necesita el contrato del evento y que ms05 lo consuma.
 - [ ] Cambio de correo o teléfono con código en el canal nuevo, aviso al anterior y evento (HU-13 CA3); historial de la versión anterior de los datos personales (HU-13 CA1). Si cambia un dato del bróker, actualizarlo en Alpaca vía ms05 (HU-13 CA2).
