@@ -33,6 +33,8 @@
 | POST | `/usuarios/me/telegram/enlace` | JWT | `201 { enlace, expiraEnSegundos }`: enlace de un solo uso al bot. 404 con el canal apagado. |
 | GET, PUT | `/usuarios/me/preferencias/visualizacion` | JWT | Tipo de vista, orden y ocultamiento de activos de menor peso. |
 | GET, PUT | `/usuarios/me/preferencias/operaciones` | JWT | Tipo de orden por defecto, límite diario y doble autorización. |
+| PUT, DELETE | `/usuarios/me/avatar` | JWT | **Planeado (AUD-232).** PUT `multipart/form-data` (`archivo`: PNG, JPG/JPEG o WebP, ≤ 5 MB, 64–4096 px) → 200 con `avatar`; se guarda como PNG 256 × 256 recortado en círculo con fondo transparente en db21. 413 tamaño · 415 tipo (bytes mágicos; SVG y GIF no) · 422 dimensiones · 429 más de 10 subidas por hora · 503 db21 no disponible. DELETE → 204 y vuelve al avatar predeterminado. |
+| GET | `/usuarios/{id}/avatar?v=` | JWT | **Planeado (AUD-232).** Bytes de la imagen (`image/png` o el SVG predeterminado), caché `private, max-age=31536000, immutable` + `ETag`. Ve la propia, el administrador la de todos, todos la de un comisionista y el comisionista la de sus clientes con asociación vigente (ms12); otro caso → 404. |
 | GET | `/admin/usuarios` | JWT · administrador | Listado paginado con filtros (rol, estado, texto). |
 | GET | `/admin/usuarios/{id}` | JWT · administrador | Detalle con la certificación del comisionista. |
 | POST | `/admin/usuarios` | JWT · administrador | Crea un usuario interno (comisionista, administrador, oficial de cumplimiento o junta). |
@@ -139,11 +141,23 @@ El primer administrador se crea al arrancar si no hay ninguno y `MS01_ADMIN_INIC
 
 Pendientes del contrato: corrección de datos del bróker con `DatosIdentificacionActualizados` (HU-08 CA3) y cambio de correo o teléfono con verificación (HU-13 CA3); ambos necesitan un evento nuevo y el lado de ms05.
 
+### Avatar y foto de perfil (planeado, AUD-232)
+
+Protocolo completo: `ProyectoFinal/docs/apuntes/2026-11-14-foto-perfil-avatar.md`.
+
+- `GET /usuarios/me`, `RespuestaUsuarioAdmin` y la respuesta del `PUT /usuarios/me/avatar` agregan `avatar: { tipo: "PREDETERMINADO" | "FOTO", color: "#RRGGBB", url: "/api/usuarios/{id}/avatar?v=p1" | "…?v=f{n}" }`.
+- `color` = `PALETA_V1[primerByte(SHA-256(uuid en minúsculas)) mod 16]` (16 colores con contraste ≥ 4,9:1 con blanco). Se asigna al crear el usuario (registro y `POST /admin/usuarios`).
+- El avatar predeterminado es un SVG circular (ícono blanco sobre el color) en db21 `avatares/usuarios/{id}/predeterminado-v1.svg`, subido después del commit; si db21 falla, el registro no falla y un reconciliador lo reintenta. La foto se guarda en `avatares/usuarios/{id}/foto-v{n}.png`; nunca se guarda el original.
+- Tabla `usuario_avatar` (1:1 con `usuario`) en `bd_identidad`. Claves: db05 `avatar:subidas:{id}`, `lock:ms01-avatares`; db04 `avatar:asoc:{comisionistaId}:{clienteId}` (60 s).
+- Secretos en Infisical `/ms01`: `AZURE_BLOB_CUENTA`, `AZURE_BLOB_AVATARES_CONTENEDOR`, `AZURE_BLOB_AVATARES_SAS`.
+
 ## Llamadas síncronas a otros servicios
 
 | Destino | Interfaz | Motivo |
 |---|---|---|
 | ms08 | `POST /interno/envios/mfa` | Envío inmediato del código MFA, de verificación del registro, de recuperación de contraseña y de operación; no pasa por el bus. |
+| ms12 | `GET /interno/asociaciones/vigente?comisionistaId=&clienteId=` | **Planeado (AUD-232).** Si el comisionista puede ver el avatar del cliente. Caché 60 s en db04; timeout 500 ms; si falla o ms12 no existe, responde 404 (falla cerrado). |
+| db21 (Azure Blob) | REST `PUT/GET/DELETE https://accionesudpatrones.blob.core.windows.net/avatares/…` con SAS | **Planeado (AUD-232).** Avatares y fotos de perfil. |
 
 Expuestas a otros servicios (red backend):
 
