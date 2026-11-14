@@ -30,36 +30,38 @@ import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
-import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
+import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.JwtConfig;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaInvalidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaVencidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
 import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
-import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
+import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.InicioSesion;
+import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
-import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
-import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
+import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
-import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio.DatosParaBroker;
+import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.DocumentoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.EnviosAgotadosException;
-import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio.SolicitudRegistro;
+import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
-import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio.Verificacion;
+import co.edu.udistrital.accionesud.identidad.servicio.VerificacionContactoServicio;
 import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException;
 import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionInvalidaException;
-import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
+import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.EnumSet;
@@ -67,7 +69,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -330,13 +331,25 @@ class AuthControladorTest {
     @Test
     void loginCorrectoDa202ConElDesafio() throws Exception {
         when(autenticacion.iniciarSesion(eq("ana@ejemplo.com"), eq("Secreta123"), eq(Fixtures.IP_LOCAL)))
-            .thenReturn(new DesafioMfa("sms", "+57******4567", 300));
+            .thenReturn(InicioSesion.conCodigo(new DesafioMfa("sms", "+57******4567", 300)));
 
         mvc.perform(json("/auth/login", "{\"correo\":\"ana@ejemplo.com\",\"contrasena\":\"Secreta123\"}"))
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.canal").value("sms"))
             .andExpect(jsonPath("$.destino").value("+57******4567"))
             .andExpect(jsonPath("$.expiraEn").value(300));
+    }
+
+    @Test
+    void loginDeUnUsuarioSinMfaDa200ConLaSesion() throws Exception {
+        when(autenticacion.iniciarSesion(anyString(), anyString(), anyString()))
+            .thenReturn(InicioSesion.abierta(SESION));
+
+        mvc.perform(json("/auth/login", "{\"correo\":\"prueba@ejemplo.com\",\"contrasena\":\"Secreta123\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").value("jwt"))
+            .andExpect(jsonPath("$.canal").doesNotExist())
+            .andExpect(header().string("Set-Cookie", containsString("ud_refresh=refresh-plano")));
     }
 
     @Test

@@ -4,7 +4,7 @@ import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens.TokenAcceso;
-import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
+import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.InicioSesion;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.RegistroServicio;
@@ -126,22 +126,32 @@ public class AuthControlador {
         verificacion.reenviar(cuerpo.correo());
     }
 
-    /** 202: la contraseña es correcta y el código va en camino; aún no hay token. */
+    /**
+     * 202: la contraseña es correcta y el código va en camino; aún no hay token. 200 con la
+     * sesión si el administrador le apagó el código al usuario (usuario de prueba).
+     */
     @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Iniciar sesión (paso 1: contraseña)",
         description = "Valida la contraseña y envía el código MFA. Aún no entrega token. Cada contraseña fallida "
-            + "cuenta por correo y por IP; al llegar al máximo el login se bloquea un rato (429 con Retry-After).")
+            + "cuenta por correo y por IP; al llegar al máximo el login se bloquea un rato (429 con Retry-After). "
+            + "Si el administrador le apagó la verificación en dos pasos al usuario, responde 200 con el access "
+            + "token y la cookie ud_refresh, como el paso 2.")
+    @ApiResponse(responseCode = "200", description = "Usuario exento del código: sesión abierta")
     @ApiResponse(responseCode = "202", description = "Código enviado")
     @ApiResponse(responseCode = "401", description = "Correo o contraseña incorrectos (mismo mensaje en ambos casos)")
     @ApiResponse(responseCode = "403", description = "Cuenta sin verificar o inactiva")
     @ApiResponse(responseCode = "429", description = "Demasiados intentos fallidos; ver Retry-After")
     @ApiResponse(responseCode = "503", description = "ms08 no pudo enviar el código")
     @PostMapping("/login")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public DesafioMfa iniciarSesion(
+    public ResponseEntity<?> iniciarSesion(
             @Valid @RequestBody SolicitudLoginDto cuerpo,
             @Parameter(hidden = true) @RequestHeader(name = IpCliente.CABECERA, required = false) String ipReal,
             HttpServletRequest peticion) {
-        return autenticacion.iniciarSesion(cuerpo.correo(), cuerpo.contrasena(), IpCliente.de(ipReal, peticion));
+        InicioSesion inicio =
+            autenticacion.iniciarSesion(cuerpo.correo(), cuerpo.contrasena(), IpCliente.de(ipReal, peticion));
+        if (inicio.sesionAbierta()) {
+            return conSesion(inicio.sesion());
+        }
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(inicio.desafio());
     }
 
     @Operation(tags = OpenApiConfig.TAG_AUTENTICACION, summary = "Iniciar sesión (paso 2: código MFA)",

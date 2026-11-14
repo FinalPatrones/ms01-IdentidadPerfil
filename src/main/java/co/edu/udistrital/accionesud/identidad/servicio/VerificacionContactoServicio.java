@@ -116,12 +116,29 @@ public class VerificacionContactoServicio {
             throw new CodigoMfaInvalidoException(restantes);
         }
         almacen.eliminar(usuario.getId());
+        activar(usuario);
+        return usuario;
+    }
 
+    /**
+     * Activa sin código una cuenta pendiente (usuario de prueba al que el administrador le
+     * apagó la verificación en dos pasos): mismo resultado que {@link #verificar}, y el
+     * código que tuviera pendiente deja de servir.
+     */
+    @Transactional
+    public void activarSinCodigo(Usuario usuario) {
+        if (!usuario.pendienteDeVerificacion()) {
+            return;
+        }
+        almacen.eliminar(usuario.getId());
+        activar(usuario);
+    }
+
+    private void activar(Usuario usuario) {
         Instant ahora = reloj.instant();
         usuario.activar(ahora);
         usuarios.save(usuario);
         outbox.save(eventos.nuevo(EVENTO_USUARIO_REGISTRADO, "Usuario", usuario.getId(), datosEvento(usuario), ahora));
-        return usuario;
     }
 
     private Verificacion enviar(Usuario usuario) {

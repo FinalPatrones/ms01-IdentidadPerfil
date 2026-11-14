@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 14-nov · **Usuarios de prueba sin verificación en dos pasos.** `PATCH /admin/usuarios/{id}/mfa` (`exigido`), columna `usuario.mfa_exento` (V9) y `mfaExento` en la administración. Exento: el login responde 200 con la sesión, el OTP de depósitos y retiros no se envía ni se valida, y una cuenta pendiente de verificación se activa (publica `UsuarioRegistrado`). Al volver a exigirlo se cierran todas sus sesiones. Rama `feat/ms01/identidad/usuarios-sin-2fa`. Apunte `2026-11-14-usuarios-sin-2fa.md`. La colección Postman también se puso al día con `autorizaTratamientoDatos` (V6).
 - [x] 12-nov · **Corrección de los datos que rechaza Alpaca** (HU-08 CA3): `CuentaBrokerCreada` con `estado: REJECTED` guarda `motivo`, `campos` e `interno` (migración V8); `GET/PUT /usuarios/me/datos-broker` con el documento enmascarado; el PUT publica `DatosBrokerActualizados` (E34) y deja la cuenta en `CORRECCION_ENVIADA`. Rama `feat/ms01/perfil/correccion-datos-broker`. Apunte `2026-11-12-correccion-datos-broker.md`.
 - [ ] Corrección de datos con la cuenta ya ACTIVA (hoy 409): requiere `PATCH /v1/accounts/{id}` en ms05.
 - [ ] Cambio de correo y teléfono con verificación (HU-13 CA3).

@@ -41,19 +41,20 @@ import co.edu.udistrital.accionesud.identidad.dominio.TipoVista;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.JwtConfig;
-import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio.DetalleUsuario;
+import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
-import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio.VistaDatosBroker;
+import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionNoPermitidaException;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicioTestAcceso;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
+import co.edu.udistrital.accionesud.identidad.servicio.ExencionMfaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilNoDisponibleException;
-import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio.VistaUsuario;
-import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio.PreferenciasNotificacion;
+import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ReglaAdministracionException;
 import co.edu.udistrital.accionesud.identidad.servicio.TelegramServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
@@ -103,6 +104,9 @@ class UsuarioYAdminControladorTest {
 
     @MockitoBean
     private AdministracionServicio administracion;
+
+    @MockitoBean
+    private ExencionMfaServicio exencion;
 
     @MockitoBean
     private ListaRevocacion revocacion;
@@ -483,5 +487,28 @@ class UsuarioYAdminControladorTest {
         mvc.perform(json(conAdmin(patch("/admin/usuarios/" + ana.getId() + "/estado")),
                 "{\"estado\":\"OPERACIONES_RESTRINGIDAS\",\"motivo\":\"Revisión\"}"))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void elAdministradorApagaYExigeElMfaDeUnUsuario() throws Exception {
+        ana.eximirMfa(true, Fixtures.AHORA);
+        when(exencion.cambiar(ana.getId(), false, admin.getId())).thenReturn(ana);
+
+        mvc.perform(json(conAdmin(patch("/admin/usuarios/" + ana.getId() + "/mfa")), "{\"exigido\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.mfaExento").value(true));
+        mvc.perform(json(conAdmin(patch("/admin/usuarios/" + ana.getId() + "/mfa")), "{}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(json(conAna(patch("/admin/usuarios/" + ana.getId() + "/mfa")), "{\"exigido\":false}"))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void elAdministradorNoCambiaSuPropioMfa() throws Exception {
+        when(exencion.cambiar(admin.getId(), false, admin.getId()))
+            .thenThrow(new ReglaAdministracionException("No puede cambiar su propia verificación en dos pasos"));
+
+        mvc.perform(json(conAdmin(patch("/admin/usuarios/" + admin.getId() + "/mfa")), "{\"exigido\":false}"))
+            .andExpect(status().isConflict());
     }
 }

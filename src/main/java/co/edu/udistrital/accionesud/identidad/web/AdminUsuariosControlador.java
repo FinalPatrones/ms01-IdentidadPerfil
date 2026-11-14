@@ -4,9 +4,11 @@ import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.ExencionMfaServicio;
 import co.edu.udistrital.accionesud.identidad.web.dto.PaginaUsuarios;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaUsuarioAdmin;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudEstadoDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudMfaDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudRolesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudUsuarioInternoDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,9 +46,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminUsuariosControlador {
 
     private final AdministracionServicio servicio;
+    private final ExencionMfaServicio exencion;
 
-    public AdminUsuariosControlador(AdministracionServicio servicio) {
+    public AdminUsuariosControlador(AdministracionServicio servicio, ExencionMfaServicio exencion) {
         this.servicio = servicio;
+        this.exencion = exencion;
     }
 
     @Operation(summary = "Listar usuarios", description = "Filtros opcionales por rol, estado y texto (correo o "
@@ -117,5 +121,21 @@ public class AdminUsuariosControlador {
             @Valid @RequestBody SolicitudEstadoDto cuerpo) {
         return RespuestaUsuarioAdmin.de(servicio.cambiarEstado(
             id, EstadoUsuario.valueOf(cuerpo.estado()), cuerpo.motivo(), UsuarioControlador.usuario(token)));
+    }
+
+    @Operation(summary = "Apagar o exigir la verificación en dos pasos (usuarios de prueba)",
+        description = "exigido=false: el login entrega la sesión sin código, los depósitos y retiros no piden "
+            + "código y, si la cuenta llenó el registro sin confirmar el código, se activa (publica "
+            + "UsuarioRegistrado). exigido=true: vuelve a pedir el código y cierra todas las sesiones del "
+            + "usuario. Nadie cambia la suya propia.")
+    @ApiResponse(responseCode = "200", description = "Usuario con su `mfaExento` actualizado")
+    @ApiResponse(responseCode = "400", description = "Falta `exigido`")
+    @ApiResponse(responseCode = "404", description = "No existe")
+    @ApiResponse(responseCode = "409", description = "Es el propio administrador")
+    @PatchMapping("/{id}/mfa")
+    public RespuestaUsuarioAdmin cambiarMfa(
+            @PathVariable UUID id, @Parameter(hidden = true) @AuthenticationPrincipal Jwt token,
+            @Valid @RequestBody SolicitudMfaDto cuerpo) {
+        return RespuestaUsuarioAdmin.de(exencion.cambiar(id, cuerpo.exigido(), UsuarioControlador.usuario(token)));
     }
 }

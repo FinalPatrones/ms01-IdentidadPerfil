@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
@@ -26,8 +27,8 @@ import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
 import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException;
 import co.edu.udistrital.accionesud.identidad.sesion.LimitesAcceso;
-import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
+import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,7 +73,7 @@ class AutenticacionServicioTest {
             return null;
         }).when(envio).enviarCodigo(eq(Fixtures.TELEFONO), anyString());
 
-        DesafioMfa desafio = servicio.iniciarSesion(" ANA@ejemplo.com", "Secreta123", Fixtures.IP);
+        DesafioMfa desafio = servicio.iniciarSesion(" ANA@ejemplo.com", "Secreta123", Fixtures.IP).desafio();
 
         assertThat(desafio).isEqualTo(new DesafioMfa("sms", "+57******4567", 300));
         String hashEsperado = codigos.hash(ana.getId(), codigoEnviado.get());
@@ -86,7 +87,7 @@ class AutenticacionServicioTest {
             usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, sesiones, limites,
             Fixtures.propiedades("pimienta", "whatsapp"), Fixtures.propiedadesRegistro());
 
-        assertThat(porWhatsapp.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).canal())
+        assertThat(porWhatsapp.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).desafio().canal())
             .isEqualTo("whatsapp");
     }
 
@@ -97,7 +98,7 @@ class AutenticacionServicioTest {
             usuarios, NoOpPasswordEncoder.getInstance(), codigos, almacen, envio, sesiones, limites,
             Fixtures.propiedades("pimienta", "correo"), Fixtures.propiedadesRegistro());
 
-        DesafioMfa desafio = porCorreo.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
+        DesafioMfa desafio = porCorreo.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).desafio();
 
         assertThat(desafio).isEqualTo(new DesafioMfa("correo", "an***@ejemplo.com", 300));
         verify(envio).enviarCodigo(eq("ana@ejemplo.com"), anyString());
@@ -188,7 +189,7 @@ class AutenticacionServicioTest {
             .isInstanceOf(CredencialesInvalidasException.class);
         verify(limites).registrarFalloLogin("ana@ejemplo.com", Fixtures.IP);
 
-        servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
+        servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).desafio();
         verify(limites).loginCorrecto("ana@ejemplo.com");
     }
 
@@ -218,7 +219,8 @@ class AutenticacionServicioTest {
     void unaCuentaRestringidaSiEntra() {
         ana.cambiarEstado(EstadoUsuario.OPERACIONES_RESTRINGIDAS, Fixtures.AHORA);
 
-        assertThat(servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).canal()).isEqualTo("sms");
+        assertThat(servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP).desafio().canal())
+            .isEqualTo("sms");
     }
 
     @Test
@@ -283,5 +285,34 @@ class AutenticacionServicioTest {
         assertThat(AutenticacionServicio.enmascararCorreo("ana.perez@ejemplo.com")).isEqualTo("an***@ejemplo.com");
         assertThat(AutenticacionServicio.enmascararCorreo("a@ejemplo.com")).isEqualTo("a***@ejemplo.com");
         assertThat(AutenticacionServicio.enmascararCorreo("sin-arroba")).isEqualTo("***");
+    }
+
+    @Test
+    void unUsuarioSinMfaRecibeLaSesionSinCodigo() {
+        ana.eximirMfa(true, Fixtures.AHORA);
+        SesionEmitida sesion = new SesionEmitida(new TokenAcceso("jwt", "Bearer", 900), "r", Duration.ofDays(7));
+        when(sesiones.iniciar(ana)).thenReturn(sesion);
+
+        AutenticacionServicio.InicioSesion inicio =
+            servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
+
+        assertThat(inicio.sesionAbierta()).isTrue();
+        assertThat(inicio.sesion()).isSameAs(sesion);
+        assertThat(inicio.desafio()).isNull();
+        verifyNoInteractions(envio, almacen);
+    }
+
+    @Test
+    void alVolverAExigirElMfaElLoginPideCodigoOtraVez() {
+        ana.eximirMfa(true, Fixtures.AHORA);
+        ana.eximirMfa(false, Fixtures.AHORA);
+
+        AutenticacionServicio.InicioSesion inicio =
+            servicio.iniciarSesion("ana@ejemplo.com", "Secreta123", Fixtures.IP);
+
+        assertThat(inicio.sesionAbierta()).isFalse();
+        assertThat(inicio.desafio().canal()).isEqualTo("sms");
+        verify(envio).enviarCodigo(eq(Fixtures.TELEFONO), anyString());
+        verify(sesiones, never()).iniciar(any());
     }
 }
