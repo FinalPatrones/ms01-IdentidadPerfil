@@ -67,6 +67,10 @@ public class Usuario {
     @Column(name = "notificaciones_personalizadas", nullable = false)
     private boolean notificacionesPersonalizadas;
 
+    /** Usuario de prueba: el administrador le apagó el código del login y de las operaciones sensibles. */
+    @Column(name = "mfa_exento", nullable = false)
+    private boolean mfaExento;
+
     /** Requerido por JPA. */
     protected Usuario() {
     }
@@ -161,6 +165,12 @@ public class Usuario {
         actualizadoEn = ahora;
     }
 
+    /** Apaga (true) o vuelve a exigir (false) el código del login y de las operaciones sensibles. */
+    public void eximirMfa(boolean exento, Instant ahora) {
+        mfaExento = exento;
+        actualizadoEn = ahora;
+    }
+
     public boolean tieneRol(Rol rol) {
         return roles.contains(rol);
     }
@@ -223,5 +233,9 @@ public class Usuario {
 
     public boolean isNotificacionesPersonalizadas() {
         return notificacionesPersonalizadas;
+    }
+
+    public boolean isMfaExento() {
+        return mfaExento;
     }
 }

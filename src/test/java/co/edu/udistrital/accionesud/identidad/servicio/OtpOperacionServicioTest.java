@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
@@ -194,5 +195,16 @@ class OtpOperacionServicioTest {
         assertThatThrownBy(() -> conRedis.verificar(ana.getId(), OperacionSensible.DEPOSITO, REFERENCIA, "123456"))
             .isInstanceOf(CodigoMfaVencidoException.class);
         verify(valores).get("otp:deposito:" + ana.getId());
+    }
+
+    @Test
+    void unUsuarioSinMfaNoRecibeCodigoYSuOperacionPasaSinMirarlo() {
+        ana.eximirMfa(true, Fixtures.AHORA);
+
+        DesafioMfa desafio = servicio.solicitar(ana.getId(), OperacionSensible.DEPOSITO, REFERENCIA);
+        servicio.verificar(ana.getId(), OperacionSensible.DEPOSITO, REFERENCIA, "000000");
+
+        assertThat(desafio.canal()).isEqualTo(OtpOperacionServicio.CANAL_EXENTO);
+        verifyNoInteractions(envio, depositos, limites);
     }
 }

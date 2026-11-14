@@ -17,6 +17,8 @@ import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio.SesionEmitida;
 import java.time.Duration;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -24,12 +26,15 @@ import org.springframework.stereotype.Service;
  * Inicio de sesión en dos pasos (S3-07 y S3-08 · RF-03 · CU-01 · HU-07 · HU-10):
  * contraseña y luego código MFA enviado por ms08. Solo el segundo paso entrega
  * los tokens. Los fallos de contraseña y los códigos agotados bloquean el login
- * por un rato ({@link LimitesAcceso}).
+ * por un rato ({@link LimitesAcceso}). Un usuario de prueba al que el administrador
+ * le apagó la verificación en dos pasos ({@link Usuario#isMfaExento()}) recibe la
+ * sesión en el paso 1.
  */
 @Service
 public class AutenticacionServicio {
 
     private static final String PROPOSITO_MFA = "mfa";
+    private static final Logger AUDITORIA = LoggerFactory.getLogger("auditoria");
 
     private final UsuarioRepositorio usuarios;
     private final PasswordEncoder codificador;
@@ -68,11 +73,12 @@ public class AutenticacionServicio {
     }
 
     /**
-     * Paso 1: valida la contraseña y envía un código nuevo, que reemplaza al anterior.
+     * Paso 1: valida la contraseña y envía un código nuevo, que reemplaza al anterior. Si el
+     * usuario está exento del código, abre la sesión de una vez.
      *
      * @param ip IP del cliente según inf01; cuenta para el límite de fallos por IP
      */
-    public DesafioMfa iniciarSesion(String correo, String contrasena, String ip) {
+    public InicioSesion iniciarSesion(String correo, String contrasena, String ip) {
         limites.comprobarLogin(correo, ip);
         Optional<Usuario> encontrado = usuarios.findByCorreo(Usuario.normalizarCorreo(correo));
         String hash = encontrado.map(Usuario::getHashContrasena).orElse(hashRelleno);
@@ -89,9 +95,13 @@ public class AutenticacionServicio {
             throw new CuentaInactivaException();
         }
         limites.loginCorrecto(correo);
+        if (usuario.isMfaExento()) {
+            AUDITORIA.info("accion=login-sin-mfa usuario={}", usuario.getId());
+            return InicioSesion.abierta(sesiones.iniciar(usuario));
+        }
         enviarCodigo(usuario);
         limites.marcarEnvio(PROPOSITO_MFA, usuario.getId().toString());
-        return desafio(usuario);
+        return InicioSesion.conCodigo(desafio(usuario));
     }
 
     /**
@@ -184,5 +194,21 @@ public class AutenticacionServicio {
 
     /** Respuesta de {@code POST /auth/login}: a dónde se envió el código y cuánto dura. */
     public record DesafioMfa(String canal, String destino, long expiraEn) {
+    }
+
+    /** Resultado del paso 1: el desafío del código o, si el usuario está exento, la sesión ya abierta. */
+    public record InicioSesion(DesafioMfa desafio, SesionEmitida sesion) {
+
+        public static InicioSesion conCodigo(DesafioMfa desafio) {
+            return new InicioSesion(desafio, null);
+        }
+
+        public static InicioSesion abierta(SesionEmitida sesion) {
+            return new InicioSesion(null, sesion);
+        }
+
+        public boolean sesionAbierta() {
+            return sesion != null;
+        }
     }
 }

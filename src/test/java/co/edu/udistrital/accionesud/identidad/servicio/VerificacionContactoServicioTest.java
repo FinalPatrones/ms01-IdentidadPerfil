@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
@@ -181,5 +182,26 @@ class VerificacionContactoServicioTest {
         assertThatThrownBy(() -> servicio.verificar("ana@ejemplo.com", "654321"))
             .isInstanceOf(CodigoMfaVencidoException.class);
         verify(outbox, never()).save(any());
+    }
+
+    @Test
+    void activarSinCodigoActivaLaCuentaPendienteYPublicaElRegistro() {
+        servicio.activarSinCodigo(ana);
+
+        assertThat(ana.getEstado()).isEqualTo(EstadoUsuario.ACTIVO);
+        verify(almacen).eliminar(ana.getId());
+        verify(usuarios).save(ana);
+        ArgumentCaptor<EventoOutbox> evento = ArgumentCaptor.forClass(EventoOutbox.class);
+        verify(outbox).save(evento.capture());
+        assertThat(evento.getValue().getTipoEvento()).isEqualTo(VerificacionContactoServicio.EVENTO_USUARIO_REGISTRADO);
+    }
+
+    @Test
+    void activarSinCodigoNoTocaUnaCuentaYaActiva() {
+        Usuario activa = Fixtures.usuario("hash");
+
+        servicio.activarSinCodigo(activa);
+
+        verifyNoInteractions(outbox, almacen);
     }
 }

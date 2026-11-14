@@ -39,11 +39,18 @@ import org.springframework.stereotype.Service;
  * pide (p. ej. el monto, {@code USD:150.00}): si el usuario cambia el monto, el código ya
  * no sirve. Al validarse se consume. El código nunca se registra en logs ni en
  * auditoría; solo se anota que se emitió o se usó.
+ *
+ * <p>Un usuario de prueba exento de la verificación en dos pasos ({@link Usuario#isMfaExento()})
+ * no recibe código: {@link #solicitar} responde con el canal {@value #CANAL_EXENTO} y
+ * {@link #verificar} acepta la operación sin mirar el código.
  */
 @Service
 public class OtpOperacionServicio {
 
     private static final Logger AUDITORIA = LoggerFactory.getLogger("auditoria");
+    /** Canal del desafío cuando el usuario no necesita código. */
+    public static final String CANAL_EXENTO = "exento";
+
     private static final String VENCIDO = "El código venció o ya se usó; solicite uno nuevo";
 
     private final UsuarioRepositorio usuarios;
@@ -99,6 +106,10 @@ public class OtpOperacionServicio {
      */
     public DesafioMfa solicitar(UUID usuarioId, OperacionSensible operacion, String referencia) {
         Usuario usuario = operable(usuarioId);
+        if (usuario.isMfaExento()) {
+            AUDITORIA.info("accion=otp-omitido usuario={} operacion={}", usuarioId, operacion);
+            return new DesafioMfa(CANAL_EXENTO, "", vigencia.toSeconds());
+        }
         limites.esperarEntreEnvios(operacion.prefijo(), usuarioId.toString());
         AlmacenMfa almacen = almacenes.get(operacion);
         if (almacen.registrarEnvio(usuarioId, ventanaEnvios) > enviosMaximos) {
@@ -126,7 +137,10 @@ public class OtpOperacionServicio {
      * @throws IntentosMfaAgotadosException se agotaron los intentos (429)
      */
     public void verificar(UUID usuarioId, OperacionSensible operacion, String referencia, String codigo) {
-        operable(usuarioId);
+        if (operable(usuarioId).isMfaExento()) {
+            AUDITORIA.info("accion=otp-omitido usuario={} operacion={}", usuarioId, operacion);
+            return;
+        }
         AlmacenMfa almacen = almacenes.get(operacion);
         String hashGuardado = almacen.obtener(usuarioId).orElseThrow(() -> new CodigoMfaVencidoException(VENCIDO));
         if (!codigos.coincide(usuarioId, codigo, contexto(operacion, referencia), hashGuardado)) {
