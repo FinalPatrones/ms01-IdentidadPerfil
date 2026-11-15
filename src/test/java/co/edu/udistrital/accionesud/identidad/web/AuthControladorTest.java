@@ -24,7 +24,9 @@ import co.edu.udistrital.accionesud.identidad.PropiedadesSesion;
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.config.SeguridadConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
+import co.edu.udistrital.accionesud.identidad.dominio.CertificacionComisionista;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
+import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
@@ -40,6 +42,7 @@ import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.InicioSesion;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.ComisionistasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.CredencialesInvalidasException;
@@ -130,6 +133,9 @@ class AuthControladorTest {
 
     @MockitoBean
     private PreferenciasServicio preferencias;
+
+    @MockitoBean
+    private ComisionistasServicio comisionistas;
 
     @MockitoBean
     private ListaRevocacion revocacion;
@@ -535,5 +541,21 @@ class AuthControladorTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.tipoOrdenDefecto").value("MERCADO"))
             .andExpect(jsonPath("$.dobleAutorizacion").value(false));
+    }
+
+    @Test
+    void comisionistasInternosSinTokenY404SiNoEsta() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(comisionistas.listar()).thenReturn(List.of(new ComisionistasServicio.Comisionista(id, "Carlos", "Ruiz",
+            EstadoUsuario.ACTIVO, new CertificacionComisionista.Datos("AMV-1", "AMV", LocalDate.of(2030, 1, 1)),
+            "2026-10-01T00:00:00Z")));
+        when(comisionistas.obtener(any())).thenReturn(Optional.empty());
+
+        mvc.perform(get("/interno/comisionistas"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].nombre").value("Carlos"))
+            .andExpect(jsonPath("$[0].certificacion.entidad").value("AMV"))
+            .andExpect(jsonPath("$[0].correo").doesNotExist());
+        mvc.perform(get("/interno/comisionistas/" + id)).andExpect(status().isNotFound());
     }
 }

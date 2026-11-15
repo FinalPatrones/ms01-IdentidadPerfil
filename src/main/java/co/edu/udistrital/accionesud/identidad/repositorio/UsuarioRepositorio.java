@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,4 +21,9 @@ public interface UsuarioRepositorio extends JpaRepository<Usuario, UUID>, JpaSpe
     /** Cuántos usuarios con el rol están en alguno de los estados (HU-09 CA3: el último administrador). */
     @Query("SELECT COUNT(DISTINCT u) FROM Usuario u JOIN u.roles r WHERE r = :rol AND u.estado IN :estados")
     long contarConRol(Rol rol, Collection<EstadoUsuario> estados);
+
+    /** Usuarios con el rol en alguno de los estados, por nombre (catálogo de comisionistas de ms12). */
+    @Query("SELECT DISTINCT u FROM Usuario u JOIN u.roles r WHERE r = :rol AND u.estado IN :estados "
+        + "ORDER BY u.nombre, u.apellido")
+    List<Usuario> conRol(Rol rol, Collection<EstadoUsuario> estados);
 }

@@ -48,6 +48,10 @@ public class CertificacionComisionista {
         registradoEn = ahora;
     }
 
+    public UUID getUsuarioId() {
+        return usuarioId;
+    }
+
     public Datos datos() {
         return new Datos(numero, entidad, vigenteHasta);
     }

@@ -1,13 +1,16 @@
 package co.edu.udistrital.accionesud.identidad.web;
 
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
+import co.edu.udistrital.accionesud.identidad.servicio.ComisionistasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.web.dto.OperacionesDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaDatosBroker;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,10 +28,31 @@ public class InternoControlador {
 
     private final DatosBrokerServicio servicio;
     private final PreferenciasServicio preferencias;
+    private final ComisionistasServicio catalogoComisionistas;
 
-    public InternoControlador(DatosBrokerServicio servicio, PreferenciasServicio preferencias) {
+    public InternoControlador(DatosBrokerServicio servicio, PreferenciasServicio preferencias,
+            ComisionistasServicio comisionistas) {
         this.servicio = servicio;
         this.preferencias = preferencias;
+        this.catalogoComisionistas = comisionistas;
+    }
+
+    /** Comisionistas habilitados y con certificación vigente (catálogo de ms12, escenario 6). */
+    @Operation(summary = "Comisionistas habilitados y certificados (ms12)",
+        description = "Rol COMISIONISTA, cuenta ACTIVO u OPERACIONES_RESTRINGIDAS y certificación sin vencer. "
+            + "Sin correo ni teléfono.")
+    @ApiResponse(responseCode = "200", description = "Lista por nombre")
+    @GetMapping("/comisionistas")
+    public List<ComisionistasServicio.Comisionista> comisionistas() {
+        return catalogoComisionistas.listar();
+    }
+
+    @Operation(summary = "Un comisionista habilitado y certificado (ms12)")
+    @ApiResponse(responseCode = "200", description = "Comisionista")
+    @ApiResponse(responseCode = "404", description = "No existe, no es comisionista o su certificación venció")
+    @GetMapping("/comisionistas/{id}")
+    public ComisionistasServicio.Comisionista comisionista(@PathVariable UUID id) {
+        return catalogoComisionistas.obtener(id).orElseThrow(UsuarioNoEncontradoException::new);
     }
 
     /** Datos para abrir la cuenta en el bróker (ms05, S3-06). 404 si no existen. */
