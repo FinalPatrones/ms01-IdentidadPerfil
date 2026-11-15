@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +56,8 @@ public class AvatarServicio {
 
     private static final Logger LOG = LoggerFactory.getLogger(AvatarServicio.class);
     private static final Duration VENTANA_SUBIDAS = Duration.ofHours(1);
+    /** Con @EnableScheduling también existe {@code taskScheduler}: se pide el de tareas por nombre. */
+    private static final String EJECUTOR_SPRING = "applicationTaskExecutor";
 
     private final AvatarRepositorio avatares;
     private final UsuarioRepositorio usuarios;
@@ -69,7 +72,8 @@ public class AvatarServicio {
 
     public AvatarServicio(AvatarRepositorio avatares, UsuarioRepositorio usuarios, AlmacenAvatares almacen,
             ProcesadorFoto procesador, AsociacionesMs12 asociaciones, ContadoresRedis contadores,
-            PropiedadesAvatares propiedades, Clock reloj, TaskExecutor ejecutor) {
+            PropiedadesAvatares propiedades, Clock reloj,
+            @Qualifier(EJECUTOR_SPRING) TaskExecutor ejecutor) {
         this.avatares = avatares;
         this.usuarios = usuarios;
         this.almacen = almacen;

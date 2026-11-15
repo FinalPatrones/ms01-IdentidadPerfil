@@ -9,7 +9,8 @@
 - **Reconciliador** (`@Scheduled`, 5 min, lotes de 50): sube los SVG pendientes (db21 caído o backfill).
 - **Foto:** el navegador la recorta. `ProcesadorFoto` solo acepta PNG 256 × 256 ≤ 256 KB con esquinas transparentes, vuelve a enmascarar y reescribe desde los píxeles; semáforo de 2.
 - **db21:** `AzureBlobAlmacenAvatares` (REST con `RestClient` + SAS, URI ya codificada para no re-escapar la firma, `If-None-Match: *`, sin SDK de Azure).
-- SonarCloud marcó *Reliability E* en la primera versión: un `ExecutorService` y un `HttpClient` propios que nunca se cerraban. Se reemplazaron por el `TaskExecutor` de Spring Boot y `RestClient`; se repitió la prueba contra Azure real.
+- SonarCloud marcó *Reliability E* en la primera versión: un `ExecutorService` y un `HttpClient` propios que nunca se cerraban. Se reemplazaron por el `TaskExecutor` de Spring Boot y `RestClient`; se repitió la prueba contra Azure real. Después marcó S2229 (llamadas internas con `@Transactional` incompatibles): `subirPredeterminado` ya no abre transacción y todos usan un ayudante privado.
+- **Cuidado al arrancar:** con `@EnableScheduling` (outbox encendido, como en producción) existen `applicationTaskExecutor` y `taskScheduler`; sin `@Qualifier("applicationTaskExecutor")` ms01 no arranca. Se detectó en la prueba real con el planificador activo, no en las unitarias.
 - **Permisos de `GET /usuarios/{id}/avatar`:** propio, administrador, cualquiera si el dueño es comisionista, comisionista con asociación vigente en ms12 (`AsociacionesMs12`, 500 ms, caché 60 s en memoria, falla cerrado).
 - El SVG se genera al vuelo para servirlo (es determinista); la foto se lee de db21.
 
