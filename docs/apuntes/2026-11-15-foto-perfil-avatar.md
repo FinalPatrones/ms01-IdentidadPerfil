@@ -5,10 +5,11 @@
 ## Qué se hizo
 
 - **V10** `usuario_avatar` (1:1 con `usuario`): color, paleta, tipo, versión de la foto, blob vigente, sha256 y si el SVG ya está en db21. Backfill en SQL con el mismo color que Java y el frontend.
-- **Creación:** `Usuario` extiende `AbstractAggregateRoot` y registra `UsuarioCreado` en su fábrica. Al guardarlo, Spring Data publica el evento: `AvatarServicio` inserta la fila en la misma transacción y, tras el commit, sube el SVG **en un hilo propio** (en `AFTER_COMMIT` una escritura todavía se uniría a la transacción ya confirmada y no se guardaría). Cubre registro, `POST /admin/usuarios` y el administrador inicial sin tocar sus servicios.
+- **Creación:** `Usuario` extiende `AbstractAggregateRoot` y registra `UsuarioCreado` en su fábrica. Al guardarlo, Spring Data publica el evento: `AvatarServicio` inserta la fila en la misma transacción y, tras el commit, sube el SVG **en otro hilo, con el `TaskExecutor` de Spring Boot** (en `AFTER_COMMIT` una escritura todavía se uniría a la transacción ya confirmada y no se guardaría). Cubre registro, `POST /admin/usuarios` y el administrador inicial sin tocar sus servicios.
 - **Reconciliador** (`@Scheduled`, 5 min, lotes de 50): sube los SVG pendientes (db21 caído o backfill).
 - **Foto:** el navegador la recorta. `ProcesadorFoto` solo acepta PNG 256 × 256 ≤ 256 KB con esquinas transparentes, vuelve a enmascarar y reescribe desde los píxeles; semáforo de 2.
-- **db21:** `AzureBlobAlmacenAvatares` (REST + SAS, `If-None-Match: *`, sin SDK de Azure).
+- **db21:** `AzureBlobAlmacenAvatares` (REST con `RestClient` + SAS, URI ya codificada para no re-escapar la firma, `If-None-Match: *`, sin SDK de Azure).
+- SonarCloud marcó *Reliability E* en la primera versión: un `ExecutorService` y un `HttpClient` propios que nunca se cerraban. Se reemplazaron por el `TaskExecutor` de Spring Boot y `RestClient`; se repitió la prueba contra Azure real.
 - **Permisos de `GET /usuarios/{id}/avatar`:** propio, administrador, cualquiera si el dueño es comisionista, comisionista con asociación vigente en ms12 (`AsociacionesMs12`, 500 ms, caché 60 s en memoria, falla cerrado).
 - El SVG se genera al vuelo para servirlo (es determinista); la foto se lee de db21.
 

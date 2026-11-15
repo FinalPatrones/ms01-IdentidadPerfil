@@ -20,11 +20,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -63,16 +62,12 @@ public class AvatarServicio {
     private final ContadoresRedis contadores;
     private final PropiedadesAvatares propiedades;
     private final Clock reloj;
-    /** Hilo propio para subir el SVG tras el commit: no demora la respuesta del registro. */
-    private Executor ejecutor = Executors.newSingleThreadExecutor(tarea -> {
-        Thread hilo = new Thread(tarea, "ms01-avatares");
-        hilo.setDaemon(true);
-        return hilo;
-    });
+    /** Ejecutor de Spring Boot: sube el SVG tras el commit sin demorar la respuesta del registro. */
+    private final TaskExecutor ejecutor;
 
     public AvatarServicio(AvatarRepositorio avatares, UsuarioRepositorio usuarios, AlmacenAvatares almacen,
             ProcesadorFoto procesador, AsociacionesMs12 asociaciones, ContadoresRedis contadores,
-            PropiedadesAvatares propiedades, Clock reloj) {
+            PropiedadesAvatares propiedades, Clock reloj, TaskExecutor ejecutor) {
         this.avatares = avatares;
         this.usuarios = usuarios;
         this.almacen = almacen;
@@ -81,6 +76,7 @@ public class AvatarServicio {
         this.contadores = contadores;
         this.propiedades = propiedades;
         this.reloj = reloj;
+        this.ejecutor = ejecutor;
     }
 
     /** Lo que ve el frontend en {@code /usuarios/me}. */
@@ -110,11 +106,6 @@ public class AvatarServicio {
                 LOG.warn("Avatar de {} pendiente de subir a db21: {}", evento.usuarioId(), e.getMessage());
             }
         });
-    }
-
-    /** Solo para pruebas: ejecutar la subida en el mismo hilo. */
-    void usarEjecutor(Executor otro) {
-        this.ejecutor = otro;
     }
 
     @Transactional

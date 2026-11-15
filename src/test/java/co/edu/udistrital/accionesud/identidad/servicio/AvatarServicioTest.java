@@ -113,8 +113,7 @@ class AvatarServicioTest {
         PropiedadesAvatares propiedades = new PropiedadesAvatares("c", "avatares", "sig=1", "",
             Duration.ofSeconds(1), 10, 50, "http://ms12", Duration.ofMillis(500), Duration.ofSeconds(60));
         servicio = new AvatarServicio(avatares, usuarios, almacen, procesador, asociaciones, contadores,
-            propiedades, Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC));
-        servicio.usarEjecutor(Runnable::run);
+            propiedades, Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC), Runnable::run);
     }
 
     @Test
@@ -245,7 +244,7 @@ class AvatarServicioTest {
         };
         AvatarServicio otro = new AvatarServicio(avatares, usuarios, quisquilloso, procesador, asociaciones,
             contadores, new PropiedadesAvatares("c", "a", "s", "", Duration.ofSeconds(1), 10, 50, "",
-                Duration.ofMillis(1), Duration.ofSeconds(1)), Clock.systemUTC());
+                Duration.ofMillis(1), Duration.ofSeconds(1)), Clock.systemUTC(), Runnable::run);
         otro.subirFoto(ana.getId(), new byte[] {1});
         assertThat(otro.subirFoto(ana.getId(), new byte[] {2}).url()).endsWith("?v=f2");
     }

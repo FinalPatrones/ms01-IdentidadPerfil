@@ -1,12 +1,13 @@
 package co.edu.udistrital.accionesud.identidad.avatar;
 
 import co.edu.udistrital.accionesud.identidad.PropiedadesAvatares;
-import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 /**
  * API REST de Azure Blob con la SAS del contenedor (sin el SDK de Azure, igual que el rol
@@ -19,11 +20,15 @@ public class AzureBlobAlmacenAvatares implements AlmacenAvatares {
     private static final String CACHE = "private, max-age=31536000, immutable";
 
     private final PropiedadesAvatares propiedades;
-    private final HttpClient http;
+    private final RestClient http;
 
-    public AzureBlobAlmacenAvatares(PropiedadesAvatares propiedades) {
+    public AzureBlobAlmacenAvatares(RestClient.Builder constructor, PropiedadesAvatares propiedades) {
+        SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
+        fabrica.setConnectTimeout(propiedades.timeout());
+        fabrica.setReadTimeout(propiedades.timeout());
         this.propiedades = propiedades;
-        this.http = HttpClient.newBuilder().connectTimeout(propiedades.timeout()).build();
+        this.http = constructor.clone().requestFactory(fabrica)
+            .defaultHeader("x-ms-version", VERSION_API).build();
     }
 
     @Override
@@ -33,14 +38,13 @@ public class AzureBlobAlmacenAvatares implements AlmacenAvatares {
 
     @Override
     public void subir(String nombre, byte[] contenido, String tipoContenido) {
-        HttpRequest peticion = base(nombre)
+        int estado = enviar(() -> http.put().uri(uri(nombre))
             .header("x-ms-blob-type", "BlockBlob")
             .header("x-ms-blob-content-type", tipoContenido)
             .header("x-ms-blob-cache-control", CACHE)
-            .header("If-None-Match", "*")
-            .PUT(HttpRequest.BodyPublishers.ofByteArray(contenido))
-            .build();
-        int estado = enviar(peticion, HttpResponse.BodyHandlers.discarding()).statusCode();
+            .header(HttpHeaders.IF_NONE_MATCH, "*")
+            .body(contenido)
+            .exchange((peticion, respuesta) -> respuesta.getStatusCode().value()));
         // 409 BlobAlreadyExists: el mismo nombre ya se subió antes (reintento); es inmutable.
         if (estado != 201 && estado != 409) {
             throw new AlmacenNoDisponibleException("db21 rechazó la subida (" + estado + ")");
@@ -49,37 +53,40 @@ public class AzureBlobAlmacenAvatares implements AlmacenAvatares {
 
     @Override
     public byte[] leer(String nombre) {
-        HttpResponse<byte[]> respuesta = enviar(base(nombre).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-        if (respuesta.statusCode() != 200) {
-            throw new AlmacenNoDisponibleException("db21 no entregó el blob (" + respuesta.statusCode() + ")");
+        Leido leido = enviar(() -> http.get().uri(uri(nombre))
+            .exchange((peticion, respuesta) -> new Leido(respuesta.getStatusCode().value(),
+                respuesta.getBody().readAllBytes())));
+        if (leido.estado() != 200) {
+            throw new AlmacenNoDisponibleException("db21 no entregó el blob (" + leido.estado() + ")");
         }
-        return respuesta.body();
+        return leido.contenido();
     }
 
     @Override
     public void borrar(String nombre) {
-        int estado = enviar(base(nombre).DELETE().build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+        int estado = enviar(() -> http.method(HttpMethod.DELETE).uri(uri(nombre))
+            .exchange((peticion, respuesta) -> respuesta.getStatusCode().value()));
         if (estado != 202 && estado != 404) {
             throw new AlmacenNoDisponibleException("db21 no borró el blob (" + estado + ")");
         }
     }
 
-    private HttpRequest.Builder base(String nombre) {
+    /** URI ya codificada: la SAS trae caracteres escapados que no deben volver a escaparse. */
+    private URI uri(String nombre) {
         if (!disponible()) {
             throw new AlmacenNoDisponibleException("db21 no está configurado (AZURE_BLOB_AVATARES_SAS)");
         }
-        URI uri = URI.create(propiedades.urlContenedor() + "/" + nombre + "?" + propiedades.sasLimpia());
-        return HttpRequest.newBuilder(uri).timeout(propiedades.timeout()).header("x-ms-version", VERSION_API);
+        return URI.create(propiedades.urlContenedor() + "/" + nombre + "?" + propiedades.sasLimpia());
     }
 
-    private <T> HttpResponse<T> enviar(HttpRequest peticion, HttpResponse.BodyHandler<T> manejador) {
+    private static <T> T enviar(java.util.function.Supplier<T> llamada) {
         try {
-            return http.send(peticion, manejador);
-        } catch (IOException e) {
+            return llamada.get();
+        } catch (RestClientException e) {
             throw new AlmacenNoDisponibleException("db21 no responde", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AlmacenNoDisponibleException("Interrumpido hablando con db21", e);
         }
+    }
+
+    private record Leido(int estado, byte[] contenido) {
     }
 }

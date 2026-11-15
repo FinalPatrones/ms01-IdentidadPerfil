@@ -17,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 /** Prueba el cliente REST contra un servidor local que hace de Azure Blob. */
 class AzureBlobAlmacenAvataresTest {
@@ -49,7 +50,7 @@ class AzureBlobAlmacenAvataresTest {
     }
 
     private AzureBlobAlmacenAvatares almacen(String sas) {
-        return new AzureBlobAlmacenAvatares(new PropiedadesAvatares("cuenta", "avatares", sas,
+        return new AzureBlobAlmacenAvatares(RestClient.builder(), new PropiedadesAvatares("cuenta", "avatares", sas,
             "http://localhost:" + servidor.getAddress().getPort() + "/", Duration.ofSeconds(2), 10, 50,
             "http://localhost:1", Duration.ofMillis(200), Duration.ofSeconds(60)));
     }
