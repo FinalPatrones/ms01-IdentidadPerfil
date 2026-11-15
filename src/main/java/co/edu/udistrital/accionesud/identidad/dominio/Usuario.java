@@ -16,11 +16,12 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.data.domain.AbstractAggregateRoot;
 
 /** Usuario de la plataforma con sus credenciales y roles (bd_identidad). */
 @Entity
 @Table(name = "usuario")
-public class Usuario {
+public class Usuario extends AbstractAggregateRoot<Usuario> {
 
     @Id
     private UUID id;
@@ -90,6 +91,8 @@ public class Usuario {
         usuario.creadoEn = ahora;
         usuario.actualizadoEn = ahora;
         usuario.estadoCambiadoEn = ahora;
+        // Al guardarlo, Spring Data publica el evento y se crea su avatar (AUD-232).
+        usuario.registerEvent(new UsuarioCreado(usuario.id));
         return usuario;
     }
 

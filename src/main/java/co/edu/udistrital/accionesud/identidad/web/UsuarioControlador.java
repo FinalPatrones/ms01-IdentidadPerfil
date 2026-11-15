@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.identidad.web;
 
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
+import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
@@ -52,25 +53,29 @@ public class UsuarioControlador {
     private final TelegramServicio telegram;
     private final CookieSesion cookie;
     private final CorreccionDatosBrokerServicio correcciones;
+    private final AvatarServicio avatares;
 
     public UsuarioControlador(PerfilServicio perfiles, PreferenciasServicio preferencias,
             ContrasenaServicio contrasenas, TelegramServicio telegram, CookieSesion cookie,
-            CorreccionDatosBrokerServicio correcciones) {
+            CorreccionDatosBrokerServicio correcciones, AvatarServicio avatares) {
         this.perfiles = perfiles;
         this.preferencias = preferencias;
         this.contrasenas = contrasenas;
         this.telegram = telegram;
         this.cookie = cookie;
         this.correcciones = correcciones;
+        this.avatares = avatares;
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Consultar mis datos",
-        description = "Datos personales, roles, estado, premium y (solo inversionistas) perfil bursátil e intereses.")
+        description = "Datos personales, roles, estado, premium, avatar (`tipo`, `color`, `url`) y "
+            + "(solo inversionistas) perfil bursátil e intereses.")
     @ApiResponse(responseCode = "200", description = "Datos del usuario")
     @ApiResponse(responseCode = "401", description = "Sin token o token inválido")
     @GetMapping
     public RespuestaUsuario obtener(@Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
-        return RespuestaUsuario.de(perfiles.obtener(usuario(token)));
+        UUID id = usuario(token);
+        return RespuestaUsuario.de(perfiles.obtener(id), avatares.vista(id));
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Consultar mis datos del bróker",
@@ -110,8 +115,9 @@ public class UsuarioControlador {
     public RespuestaUsuario actualizar(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token,
             @Valid @RequestBody SolicitudNivelDto cuerpo) {
+        UUID id = usuario(token);
         return RespuestaUsuario.de(
-            perfiles.cambiarNivel(usuario(token), NivelExperiencia.valueOf(cuerpo.nivelExperiencia())));
+            perfiles.cambiarNivel(id, NivelExperiencia.valueOf(cuerpo.nivelExperiencia())), avatares.vista(id));
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Cambiar mi contraseña",
