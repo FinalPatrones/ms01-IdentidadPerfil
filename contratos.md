@@ -42,6 +42,7 @@
 | PATCH | `/admin/usuarios/{id}/estado` | JWT · administrador | ACTIVO, INACTIVO u OPERACIONES_RESTRINGIDAS; publica `UsuarioEstadoCambiado`. |
 | PATCH | `/admin/usuarios/{id}/mfa` | JWT · administrador | Apaga o vuelve a exigir la verificación en dos pasos (usuarios de prueba). |
 | GET | `/interno/usuarios/{id}/datos-broker` | Red backend (ms05) | Identificación, dirección, declaraciones, origen de fondos y acuerdos firmados para abrir la cuenta en el bróker. |
+| GET | `/interno/comisionistas` · `/interno/comisionistas/{id}` | Red backend (ms12) | **15-nov:** comisionistas habilitados (ACTIVO u OPERACIONES_RESTRINGIDAS) con certificación vigente: `{ id, nombre, apellido, estado, certificacion: { numero, entidad, vigenteHasta }, desde }`; 404 si no está. Sin correo ni teléfono. |
 | GET | `/interno/usuarios/{id}/preferencias/operaciones` | Red backend (ms04) | Preferencias de operación del usuario (las predeterminadas si nunca las guardó). |
 | POST | `/interno/telegram/vinculos` | Red backend (ms08) | `{ token, chatId }` del bot. 204, 404 (token inválido o usado, o canal apagado) o 409 (chat de otro usuario). |
 | GET | `/interno/usuarios/{id}/telegram` | Red backend (ms08) | `{ chatId }` o 404 si no hay vínculo. Dato personal: no registrar. |
