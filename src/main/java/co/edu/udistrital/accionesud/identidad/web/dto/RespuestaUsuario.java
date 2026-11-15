@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.identidad.web.dto;
 import co.edu.udistrital.accionesud.identidad.dominio.Perfil;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
+import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio.VistaAvatar;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio.VistaUsuario;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
@@ -16,9 +17,14 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RespuestaUsuario(
         UUID id, String correo, String nombre, String apellido, String telefono, List<String> roles,
-        String estado, Instant creadoEn, boolean premium, PerfilBursatil perfil) {
+        String estado, Instant creadoEn, boolean premium, PerfilBursatil perfil, RespuestaAvatar avatar) {
 
     public static RespuestaUsuario de(VistaUsuario vista) {
+        return de(vista, null);
+    }
+
+    /** Con el avatar (AUD-232); sin él, el campo no aparece. */
+    public static RespuestaUsuario de(VistaUsuario vista, VistaAvatar avatar) {
         Usuario usuario = vista.usuario();
         Perfil perfil = vista.perfil();
         return new RespuestaUsuario(
@@ -27,7 +33,7 @@ public record RespuestaUsuario(
             usuario.getCreadoEn(), vista.premium(), perfil == null ? null : new PerfilBursatil(
                 perfil.getNivel().name(), perfil.getPremiumHasta(), perfil.getCuentaBrokerEstado(),
                 rechazoDe(perfil), List.copyOf(perfil.getInteresesMercado()),
-                List.copyOf(perfil.getInteresesSector())));
+                List.copyOf(perfil.getInteresesSector())), RespuestaAvatar.de(avatar));
     }
 
     private static RechazoCuenta rechazoDe(Perfil perfil) {

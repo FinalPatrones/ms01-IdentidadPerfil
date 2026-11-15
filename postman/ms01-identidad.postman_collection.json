@@ -1689,7 +1689,11 @@
               "  pm.expect(d.perfil.nivelExperiencia).to.eql('PRINCIPIANTE');",
               "  pm.expect(d.perfil.interesesSector).to.eql(['TECNOLOGIA']);",
               "  pm.expect(pm.response.text()).to.not.include('hash').and.not.include(pm.collectionVariables.get('documento'));",
-              "});"
+              "  pm.expect(d.avatar.tipo).to.eql('PREDETERMINADO');",
+              "  pm.expect(d.avatar.color).to.match(/^#[0-9A-F]{6}$/);",
+              "  pm.expect(d.avatar.url).to.eql('/api/usuarios/' + d.id + '/avatar?v=p1');",
+              "});",
+              "pm.collectionVariables.set('avatarColor', d.avatar.color);"
             ]
           }
         }
@@ -2427,6 +2431,219 @@
             "exec": [
               "pm.test('200', () => pm.response.to.have.status(200));",
               "pm.test('guardada', () => pm.expect(pm.response.json()).to.include({ tipoVista: 'LISTA', umbralPesoPct: 2.5 }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: mi ícono de color (SVG)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/{{usuarioId}}/avatar?v=p1",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('SVG circular con mi color y caché de un año', () => {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('image/svg+xml');",
+              "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('immutable');",
+              "  pm.expect(pm.response.headers.get('Content-Security-Policy')).to.include(\"default-src 'none'\");",
+              "  pm.expect(pm.response.text()).to.include('clipPath').and.include(pm.collectionVariables.get('avatarColor'));",
+              "});",
+              "pm.collectionVariables.set('avatarEtag', pm.response.headers.get('ETag'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: sin cambios (If-None-Match)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/{{usuarioId}}/avatar?v=p1",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          },
+          {
+            "key": "If-None-Match",
+            "value": "{{avatarEtag}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('304', () => pm.response.to.have.status(304));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: subir un JPG sin convertir",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/avatar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "archivo",
+              "type": "file",
+              "src": "postman/archivos/avatar-cuadrada.jpg",
+              "contentType": "image/jpeg"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('415', () => pm.response.to.have.status(415));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: subir un PNG de 300 × 300",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/avatar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "archivo",
+              "type": "file",
+              "src": "postman/archivos/avatar-300.png",
+              "contentType": "image/png"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('422', () => pm.response.to.have.status(422));",
+              "pm.test('pide 256 × 256', () => pm.expect(pm.response.json().detail).to.include('256'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: subir la foto recortada en círculo",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/usuarios/me/avatar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "archivo",
+              "type": "file",
+              "src": "postman/archivos/avatar-circulo.png",
+              "contentType": "image/png"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// 200 con db21 configurado (AZURE_BLOB_AVATARES_SAS); 503 en local sin credenciales.",
+              "pm.test('200 o 503', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "if (pm.response.code === 200) {",
+              "  pm.test('queda la foto v1', () => pm.expect(pm.response.json()).to.include({ tipo: 'FOTO' })",
+              "    && pm.expect(pm.response.json().url).to.match(/\\?v=f1$/));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: quitar la foto",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/usuarios/me/avatar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('vuelve al ícono de color', () => pm.expect(pm.response.json()).to.include({ tipo: 'PREDETERMINADO',",
+              "  color: pm.collectionVariables.get('avatarColor') }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Avatar: un usuario inexistente",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/usuarios/00000000-0000-4000-8000-0000000000ff/avatar",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{anaToken}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
             ]
           }
         }

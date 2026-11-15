@@ -36,6 +36,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaVisualizacion;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoDocumento;
+import co.edu.udistrital.accionesud.identidad.dominio.TipoAvatar;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoOrden;
 import co.edu.udistrital.accionesud.identidad.dominio.TipoVista;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
@@ -43,6 +44,7 @@ import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.JwtConfig;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio.DetalleUsuario;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio.VistaDatosBroker;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
@@ -114,6 +116,9 @@ class UsuarioYAdminControladorTest {
     @MockitoBean
     private CorreccionDatosBrokerServicio correcciones;
 
+    @MockitoBean
+    private AvatarServicio avatares;
+
     private Usuario ana;
     private Usuario admin;
     private String tokenAna;
@@ -147,10 +152,15 @@ class UsuarioYAdminControladorTest {
         Perfil perfil = new Perfil(ana.getId(), NivelExperiencia.INTERMEDIO, Set.of("NASDAQ"), Set.of("TECNOLOGIA"),
             Fixtures.AHORA);
         when(perfiles.obtener(ana.getId())).thenReturn(new VistaUsuario(ana, perfil, Fixtures.AHORA));
+        when(avatares.vista(ana.getId())).thenReturn(new AvatarServicio.VistaAvatar(
+            TipoAvatar.PREDETERMINADO, "#196EA9", "/api/usuarios/" + ana.getId() + "/avatar?v=p1"));
 
         mvc.perform(conAna(get("/usuarios/me")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(ana.getId().toString()))
+            .andExpect(jsonPath("$.avatar.tipo").value("PREDETERMINADO"))
+            .andExpect(jsonPath("$.avatar.color").value("#196EA9"))
+            .andExpect(jsonPath("$.avatar.url").value("/api/usuarios/" + ana.getId() + "/avatar?v=p1"))
             .andExpect(jsonPath("$.premium").value(false))
             .andExpect(jsonPath("$.perfil.nivelExperiencia").value("INTERMEDIO"))
             .andExpect(jsonPath("$.perfil.interesesMercado[0]").value("NASDAQ"))

@@ -118,6 +118,9 @@ En la VPS, las de conexión llegan en `ms01.datos.env` (rol `bases_datos` de inf
 | `MS01_REENVIO_ESPERA` | `60s` | Espera mínima entre dos envíos de código (HU-10 CA3). |
 | `MS01_ADMIN_INICIAL_CORREO`, `MS01_ADMIN_INICIAL_TELEFONO` | vacío | Primer administrador: se crea al arrancar si no hay ninguno; define su contraseña con la recuperación. |
 | `MS01_MFA_CANAL` | `correo` | Canal de ms08 para el código: `correo` (a la dirección del usuario), `sms` o `whatsapp` (a su teléfono). `correo` mientras Twilio esté en Trial: SMS no envía texto propio y el sandbox de WhatsApp exige que el usuario escriba antes. |
+| `AZURE_BLOB_CUENTA`, `AZURE_BLOB_AVATARES_CONTENEDOR`, `AZURE_BLOB_AVATARES_SAS` | vacío, `avatares`, vacío | db21: avatares y fotos de perfil (AUD-232), Infisical `/ms01`. La SAS está ligada a la política `ms01-avatares` y solo vale desde la IP de producción. Vacía: las fotos responden 503 y los SVG quedan pendientes. |
+| `MS01_AVATARES_SUBIDAS_POR_HORA`, `MS01_AVATARES_RECONCILIAR_CADA` | `10`, `5m` | Cambios de foto por hora y cada cuánto se suben los SVG pendientes a db21. |
+| `MS12_URL`, `MS12_TIMEOUT` | `http://ms12:8000`, `500ms` | Si el comisionista puede ver la foto de un cliente; sin respuesta, no (falla cerrado). |
 
 ### Calidad
 
@@ -132,7 +135,7 @@ Reglas en `config/checkstyle.xml` y `config/pmd.xml`; reporte de cobertura en `t
 
 ### Pruebas de integración (Postman)
 
-`postman/ms01-identidad.postman_collection.json` (132 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → código de operación de ms06 (OTP de depósito y retiro) → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
+`postman/ms01-identidad.postman_collection.json` (148 peticiones) recorre registro → verificación → login con MFA (código leído del buzón de ms08 simulado) → bloqueo y recuperación de contraseña → refresco, reuso y logout → perfil y preferencias → código de operación de ms06 (OTP de depósito y retiro) → avatar y foto de perfil → administración de usuarios internos, con los casos de error (400, 401, 403, 404, 409, 429).
 
 Requisitos del ms01 bajo prueba: `MS01_ADMIN_INICIAL_CORREO=admin@ejemplo.com` (el `adminCorreo` del entorno), un `MS01_ADMIN_INICIAL_TELEFONO` válido y `TELEGRAM_ACTIVO=true`, `TELEGRAM_BOT_USUARIO=AccionesUDbot` y `MS01_REENVIO_ESPERA=3s` para no esperar 60 s entre envíos. Se puede correr varias veces sobre la misma base.
 

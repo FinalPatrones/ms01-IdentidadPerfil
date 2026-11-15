@@ -1,5 +1,7 @@
 package co.edu.udistrital.accionesud.identidad.web;
 
+import co.edu.udistrital.accionesud.identidad.avatar.AlmacenNoDisponibleException;
+import co.edu.udistrital.accionesud.identidad.avatar.FotoInvalidaException;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaInvalidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.CodigoMfaVencidoException;
 import co.edu.udistrital.accionesud.identidad.mfa.EnvioMfaException;
@@ -153,6 +155,31 @@ public class ManejadorErrores {
         ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Datos inválidos");
         problema.setProperty("errores", errores);
         return problema;
+    }
+
+    @ExceptionHandler(FotoInvalidaException.class)
+    ProblemDetail fotoInvalida(FotoInvalidaException e) {
+        return ProblemDetail.forStatusAndDetail(e.getEstado(), e.getMessage());
+    }
+
+    /** Falta el campo {@code archivo} en el multipart, o el cuerpo no es multipart. */
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+        org.springframework.web.multipart.MultipartException.class})
+    ProblemDetail sinArchivo() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Falta el archivo de la foto");
+    }
+
+    /** Más grande que el límite de Spring para multipart (512 KB). */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ProblemDetail archivoGrande() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, "La foto supera 256 KB");
+    }
+
+    @ExceptionHandler(AlmacenNoDisponibleException.class)
+    ProblemDetail almacenNoDisponible(AlmacenNoDisponibleException e) {
+        LOG.warn("Avatares: {}", e.getMessage());
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.SERVICE_UNAVAILABLE, "No se pudo guardar o leer la foto; intente de nuevo");
     }
 
     @ExceptionHandler(EnvioMfaException.class)

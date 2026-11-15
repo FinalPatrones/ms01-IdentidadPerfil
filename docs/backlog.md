@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 15-nov · **Foto de perfil y avatar de color (AUD-232, S6-23 · HU-13 CA4–CA6).** Migración V10 (`usuario_avatar` + backfill con el color de cada usuario existente), evento de dominio `UsuarioCreado` (registro, admin e inicial), SVG circular subido a db21 tras el commit en hilo propio, reconciliador, `PUT/DELETE /usuarios/me/avatar` (PNG 256 × 256 recortado por el navegador; ms01 valida, vuelve a enmascarar y reescribe sin metadatos), `GET /usuarios/{id}/avatar` con permisos comisionista ↔ cliente (ms12, falla cerrado) y `avatar` en `/usuarios/me`. Rama `feat/ms01/perfil/foto-perfil-avatar`. Apunte `2026-11-15-foto-perfil-avatar.md`.
 - [x] 14-nov · **Usuarios de prueba sin verificación en dos pasos.** `PATCH /admin/usuarios/{id}/mfa` (`exigido`), columna `usuario.mfa_exento` (V9) y `mfaExento` en la administración. Exento: el login responde 200 con la sesión, el OTP de depósitos y retiros no se envía ni se valida, y una cuenta pendiente de verificación se activa (publica `UsuarioRegistrado`). Al volver a exigirlo se cierran todas sus sesiones. Rama `feat/ms01/identidad/usuarios-sin-2fa`. Apunte `2026-11-14-usuarios-sin-2fa.md`. La colección Postman también se puso al día con `autorizaTratamientoDatos` (V6).
 - [x] 12-nov · **Corrección de los datos que rechaza Alpaca** (HU-08 CA3): `CuentaBrokerCreada` con `estado: REJECTED` guarda `motivo`, `campos` e `interno` (migración V8); `GET/PUT /usuarios/me/datos-broker` con el documento enmascarado; el PUT publica `DatosBrokerActualizados` (E34) y deja la cuenta en `CORRECCION_ENVIADA`. Rama `feat/ms01/perfil/correccion-datos-broker`. Apunte `2026-11-12-correccion-datos-broker.md`.
 - [ ] Corrección de datos con la cuenta ya ACTIVA (hoy 409): requiere `PATCH /v1/accounts/{id}` en ms05.
@@ -45,7 +46,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Pendiente
 
-- [ ] 14-nov · **Foto de perfil y avatar de color (AUD-232, S6-23 · HU-13 CA4–CA6).** Tabla `usuario_avatar`, SVG circular con color derivado del UUID en db21 (`avatares`), `PUT/DELETE /usuarios/me/avatar` (PNG, JPG/JPEG, WebP → PNG 256 × 256 recortado en círculo con transparencia), `GET /usuarios/{id}/avatar` con visibilidad comisionista ↔ cliente (ms12), reconciliador, dependencias TwelveMonkeys `imageio-webp` e `imageio-jpeg`. Contrato en `contratos.md`; protocolo en `ProyectoFinal/docs/apuntes/2026-11-14-foto-perfil-avatar.md`.
+- [ ] AUD-232: `avatar` en `/admin/usuarios`; borrar `usuarios/{id}/` en db21 al anonimizar (habeas data); barrido semanal de blobs huérfanos.
+
 
 - [ ] Infisical `/ms01`: `MS01_ADMIN_INICIAL_CORREO` y `MS01_ADMIN_INICIAL_TELEFONO` para crear el primer administrador en la VPS (el asistente no puede escribir en Infisical).
 - [ ] Corrección de datos del bróker tras un rechazo y evento `DatosIdentificacionActualizados` (HU-08 CA3; aprobado dejarlo para después). Necesita el contrato del evento y que ms05 lo consuma.
