@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -135,6 +136,16 @@ public class AvatarServicio {
     private AvatarUsuario obtenerOCrear(UUID usuarioId) {
         return avatares.findById(usuarioId).orElseGet(() -> avatares.save(
             new AvatarUsuario(usuarioId, PaletaAvatar.color(usuarioId), PaletaAvatar.VERSION, reloj.instant())));
+    }
+
+    /**
+     * Avatar de otro usuario para un servicio interno (ms12: catálogo, cartera, chat); vacío si
+     * el usuario no existe. Quien lo muestre pide la imagen con el JWT del que mira, y
+     * {@link #imagen} decide si puede verla.
+     */
+    @Transactional
+    public Optional<VistaAvatar> vistaInterna(UUID usuarioId) {
+        return usuarios.existsById(usuarioId) ? Optional.of(vista(usuarioId)) : Optional.empty();
     }
 
     @Transactional

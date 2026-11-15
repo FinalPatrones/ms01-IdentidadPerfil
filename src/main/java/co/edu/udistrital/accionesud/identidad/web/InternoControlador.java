@@ -1,11 +1,14 @@
 package co.edu.udistrital.accionesud.identidad.web;
 
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
+import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ComisionistasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
+import co.edu.udistrital.accionesud.identidad.web.dto.ComisionistaInterno;
 import co.edu.udistrital.accionesud.identidad.web.dto.OperacionesDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaAvatar;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaDatosBroker;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -29,30 +32,47 @@ public class InternoControlador {
     private final DatosBrokerServicio servicio;
     private final PreferenciasServicio preferencias;
     private final ComisionistasServicio catalogoComisionistas;
+    private final AvatarServicio avatares;
 
     public InternoControlador(DatosBrokerServicio servicio, PreferenciasServicio preferencias,
-            ComisionistasServicio comisionistas) {
+            ComisionistasServicio comisionistas, AvatarServicio avatares) {
         this.servicio = servicio;
         this.preferencias = preferencias;
         this.catalogoComisionistas = comisionistas;
+        this.avatares = avatares;
     }
 
     /** Comisionistas habilitados y con certificación vigente (catálogo de ms12, escenario 6). */
     @Operation(summary = "Comisionistas habilitados y certificados (ms12)",
         description = "Rol COMISIONISTA, cuenta ACTIVO u OPERACIONES_RESTRINGIDAS y certificación sin vencer. "
-            + "Sin correo ni teléfono.")
+            + "Sin correo ni teléfono. Con su `avatar` (tipo, color y URL de la imagen, AUD-232).")
     @ApiResponse(responseCode = "200", description = "Lista por nombre")
     @GetMapping("/comisionistas")
-    public List<ComisionistasServicio.Comisionista> comisionistas() {
-        return catalogoComisionistas.listar();
+    public List<ComisionistaInterno> comisionistas() {
+        return catalogoComisionistas.listar().stream().map(this::conAvatar).toList();
     }
 
     @Operation(summary = "Un comisionista habilitado y certificado (ms12)")
     @ApiResponse(responseCode = "200", description = "Comisionista")
     @ApiResponse(responseCode = "404", description = "No existe, no es comisionista o su certificación venció")
     @GetMapping("/comisionistas/{id}")
-    public ComisionistasServicio.Comisionista comisionista(@PathVariable UUID id) {
-        return catalogoComisionistas.obtener(id).orElseThrow(UsuarioNoEncontradoException::new);
+    public ComisionistaInterno comisionista(@PathVariable UUID id) {
+        return catalogoComisionistas.obtener(id).map(this::conAvatar).orElseThrow(UsuarioNoEncontradoException::new);
+    }
+
+    /** Avatar de un usuario (ms12: el cliente en la cartera y el chat del comisionista). */
+    @Operation(summary = "Avatar de un usuario (ms12)",
+        description = "Tipo (PREDETERMINADO o FOTO), color y URL de la imagen. La imagen se pide con el JWT de "
+            + "quien la ve: `GET /usuarios/{id}/avatar` decide si puede verla.")
+    @ApiResponse(responseCode = "200", description = "Avatar")
+    @ApiResponse(responseCode = "404", description = "El usuario no existe")
+    @GetMapping("/usuarios/{id}/avatar")
+    public RespuestaAvatar avatar(@PathVariable UUID id) {
+        return avatares.vistaInterna(id).map(RespuestaAvatar::de).orElseThrow(UsuarioNoEncontradoException::new);
+    }
+
+    private ComisionistaInterno conAvatar(ComisionistasServicio.Comisionista c) {
+        return ComisionistaInterno.de(c, avatares.vistaInterna(c.id()).map(RespuestaAvatar::de).orElse(null));
     }
 
     /** Datos para abrir la cuenta en el bróker (ms05, S3-06). 404 si no existen. */

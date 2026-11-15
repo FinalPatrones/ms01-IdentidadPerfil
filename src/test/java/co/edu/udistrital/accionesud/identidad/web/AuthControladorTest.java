@@ -27,6 +27,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.AceptacionAcuerdo;
 import co.edu.udistrital.accionesud.identidad.dominio.CertificacionComisionista;
 import co.edu.udistrital.accionesud.identidad.dominio.DatosBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
+import co.edu.udistrital.accionesud.identidad.dominio.TipoAvatar;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.dominio.OrigenFondos;
 import co.edu.udistrital.accionesud.identidad.dominio.PreferenciaOperacion;
@@ -42,6 +43,7 @@ import co.edu.udistrital.accionesud.identidad.mfa.IntentosMfaAgotadosException;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.DesafioMfa;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio.InicioSesion;
 import co.edu.udistrital.accionesud.identidad.servicio.AutenticacionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ComisionistasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreoYaRegistradoException;
@@ -136,6 +138,9 @@ class AuthControladorTest {
 
     @MockitoBean
     private ComisionistasServicio comisionistas;
+
+    @MockitoBean
+    private AvatarServicio avatares;
 
     @MockitoBean
     private ListaRevocacion revocacion;
@@ -550,12 +555,31 @@ class AuthControladorTest {
             EstadoUsuario.ACTIVO, new CertificacionComisionista.Datos("AMV-1", "AMV", LocalDate.of(2030, 1, 1)),
             "2026-10-01T00:00:00Z")));
         when(comisionistas.obtener(any())).thenReturn(Optional.empty());
+        when(avatares.vistaInterna(id)).thenReturn(Optional.of(new AvatarServicio.VistaAvatar(TipoAvatar.FOTO,
+            "#1F6FEB", "/api/usuarios/" + id + "/avatar?v=f1")));
 
         mvc.perform(get("/interno/comisionistas"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].nombre").value("Carlos"))
+            .andExpect(jsonPath("$[0].avatar.tipo").value("FOTO"))
+            .andExpect(jsonPath("$[0].avatar.url").value("/api/usuarios/" + id + "/avatar?v=f1"))
             .andExpect(jsonPath("$[0].certificacion.entidad").value("AMV"))
             .andExpect(jsonPath("$[0].correo").doesNotExist());
         mvc.perform(get("/interno/comisionistas/" + id)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void avatarInternoDeUnUsuarioY404SiNoExiste() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(avatares.vistaInterna(any())).thenAnswer(i -> id.equals(i.getArgument(0))
+            ? Optional.of(new AvatarServicio.VistaAvatar(TipoAvatar.PREDETERMINADO, "#2DA44E",
+                "/api/usuarios/" + id + "/avatar?v=p1"))
+            : Optional.empty());
+
+        mvc.perform(get("/interno/usuarios/" + id + "/avatar"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.tipo").value("PREDETERMINADO"))
+            .andExpect(jsonPath("$.color").value("#2DA44E"));
+        mvc.perform(get("/interno/usuarios/" + UUID.randomUUID() + "/avatar")).andExpect(status().isNotFound());
     }
 }
