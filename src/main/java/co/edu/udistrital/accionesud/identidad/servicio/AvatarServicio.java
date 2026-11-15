@@ -18,6 +18,8 @@ import co.edu.udistrital.accionesud.identidad.sesion.DemasiadosIntentosException
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -85,12 +87,29 @@ public class AvatarServicio {
 
     /** Bytes de la imagen con su tipo y su ETag. */
     public record Imagen(byte[] contenido, String tipoContenido, String etag) {
+
+        @Override
+        public boolean equals(Object otro) {
+            return otro instanceof Imagen o && Arrays.equals(contenido, o.contenido)
+                && Objects.equals(tipoContenido, o.tipoContenido) && Objects.equals(etag, o.etag);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hash(tipoContenido, etag) + Arrays.hashCode(contenido);
+        }
+
+        @Override
+        public String toString() {
+            return "Imagen[" + tipoContenido + ", " + contenido.length + " bytes, etag=" + etag + "]";
+        }
     }
 
     /** En la misma transacción que crea el usuario (Spring Data publica el evento al guardarlo). */
     @EventListener
+    @Transactional
     public void alCrearUsuario(UsuarioCreado evento) {
-        crear(evento.usuarioId());
+        obtenerOCrear(evento.usuarioId());
     }
 
     /**
@@ -108,21 +127,23 @@ public class AvatarServicio {
         });
     }
 
-    @Transactional
-    public AvatarUsuario crear(UUID usuarioId) {
+    /** La fila del avatar; si no existe (usuario anterior a V10 sin backfill) la crea. */
+    private AvatarUsuario obtenerOCrear(UUID usuarioId) {
         return avatares.findById(usuarioId).orElseGet(() -> avatares.save(
             new AvatarUsuario(usuarioId, PaletaAvatar.color(usuarioId), PaletaAvatar.VERSION, reloj.instant())));
     }
 
     @Transactional
     public VistaAvatar vista(UUID usuarioId) {
-        return vistaDe(crear(usuarioId));
+        return vistaDe(obtenerOCrear(usuarioId));
     }
 
-    /** Sube el SVG predeterminado si aún no está en db21. */
-    @Transactional
+    /**
+     * Sube el SVG predeterminado si aún no está en db21. Sin transacción propia: la subida a
+     * db21 es externa y cada operación del repositorio se confirma por sí sola.
+     */
     public void subirPredeterminado(UUID usuarioId) {
-        AvatarUsuario avatar = crear(usuarioId);
+        AvatarUsuario avatar = obtenerOCrear(usuarioId);
         if (avatar.isSubidoABlob() || !almacen.disponible()) {
             return;
         }
@@ -144,7 +165,7 @@ public class AvatarServicio {
         if (!almacen.disponible()) {
             throw new AlmacenNoDisponibleException("El almacenamiento de fotos no está configurado");
         }
-        AvatarUsuario avatar = crear(usuarioId);
+        AvatarUsuario avatar = obtenerOCrear(usuarioId);
         String blob = avatar.siguienteBlobFoto();
         almacen.subir(blob, limpia, PNG);
         borrarDespues(avatar.ponerFoto(blob, PaletaAvatar.hex(limpia), reloj.instant()));
@@ -154,7 +175,7 @@ public class AvatarServicio {
     /** {@code DELETE /usuarios/me/avatar}: vuelve al ícono de color. */
     @Transactional
     public VistaAvatar quitarFoto(UUID usuarioId) {
-        AvatarUsuario avatar = crear(usuarioId);
+        AvatarUsuario avatar = obtenerOCrear(usuarioId);
         borrarDespues(avatar.quitarFoto(reloj.instant()));
         return vistaDe(avatares.save(avatar));
     }
@@ -170,7 +191,7 @@ public class AvatarServicio {
         if (!puedeVer(solicitante, roles, dueno)) {
             throw new UsuarioNoEncontradoException();
         }
-        AvatarUsuario avatar = crear(usuarioId);
+        AvatarUsuario avatar = obtenerOCrear(usuarioId);
         if (avatar.getTipo() == TipoAvatar.FOTO) {
             return new Imagen(almacen.leer(avatar.getBlobVigente()), PNG, avatar.getSha256());
         }

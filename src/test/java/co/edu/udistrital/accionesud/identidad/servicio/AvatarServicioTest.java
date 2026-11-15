@@ -248,4 +248,13 @@ class AvatarServicioTest {
         otro.subirFoto(ana.getId(), new byte[] {1});
         assertThat(otro.subirFoto(ana.getId(), new byte[] {2}).url()).endsWith("?v=f2");
     }
+
+    @Test
+    void laImagenSeComparaPorContenido() {
+        Imagen una = new Imagen(new byte[] {1, 2}, AvatarServicio.PNG, "e");
+        Imagen otra = new Imagen(new byte[] {1, 2}, AvatarServicio.PNG, "e");
+        assertThat(una).isEqualTo(otra).hasSameHashCodeAs(otra)
+            .isNotEqualTo(new Imagen(new byte[] {3}, AvatarServicio.PNG, "e"));
+        assertThat(una.toString()).contains("2 bytes").contains("etag=e");
+    }
 }

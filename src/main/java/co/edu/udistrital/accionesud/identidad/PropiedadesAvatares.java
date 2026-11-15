@@ -24,12 +24,19 @@ public record PropiedadesAvatares(
     /** URL del contenedor, sin barra final. */
     public String urlContenedor() {
         String base = endpoint == null || endpoint.isBlank()
-            ? "https://" + cuenta + ".blob.core.windows.net" : endpoint.replaceAll("/+$", "");
-        return base + "/" + contenedor;
+            ? "https://" + cuenta + ".blob.core.windows.net" : endpoint;
+        int fin = base.length();
+        while (fin > 0 && base.charAt(fin - 1) == '/') {
+            fin--;
+        }
+        return base.substring(0, fin) + "/" + contenedor;
     }
 
     /** SAS sin el {@code ?} inicial. */
     public String sasLimpia() {
-        return sas == null ? "" : sas.replaceFirst("^\\?", "");
+        if (sas == null) {
+            return "";
+        }
+        return sas.startsWith("?") ? sas.substring(1) : sas;
     }
 }

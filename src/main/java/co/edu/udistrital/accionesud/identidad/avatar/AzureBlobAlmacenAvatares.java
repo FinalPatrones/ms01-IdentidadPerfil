@@ -53,13 +53,13 @@ public class AzureBlobAlmacenAvatares implements AlmacenAvatares {
 
     @Override
     public byte[] leer(String nombre) {
-        Leido leido = enviar(() -> http.get().uri(uri(nombre))
-            .exchange((peticion, respuesta) -> new Leido(respuesta.getStatusCode().value(),
-                respuesta.getBody().readAllBytes())));
-        if (leido.estado() != 200) {
-            throw new AlmacenNoDisponibleException("db21 no entregó el blob (" + leido.estado() + ")");
-        }
-        return leido.contenido();
+        return enviar(() -> http.get().uri(uri(nombre)).exchange((peticion, respuesta) -> {
+            int estado = respuesta.getStatusCode().value();
+            if (estado != 200) {
+                throw new AlmacenNoDisponibleException("db21 no entregó el blob (" + estado + ")");
+            }
+            return respuesta.getBody().readAllBytes();
+        }));
     }
 
     @Override
@@ -85,8 +85,5 @@ public class AzureBlobAlmacenAvatares implements AlmacenAvatares {
         } catch (RestClientException e) {
             throw new AlmacenNoDisponibleException("db21 no responde", e);
         }
-    }
-
-    private record Leido(int estado, byte[] contenido) {
     }
 }
