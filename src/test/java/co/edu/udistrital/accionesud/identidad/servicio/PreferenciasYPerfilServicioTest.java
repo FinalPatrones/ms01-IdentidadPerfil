@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -81,7 +82,7 @@ class PreferenciasYPerfilServicioTest {
 
     private JsonNode eventoPublicado() {
         ArgumentCaptor<EventoOutbox> evento = ArgumentCaptor.forClass(EventoOutbox.class);
-        verify(outbox).save(evento.capture());
+        verify(outbox, atLeastOnce()).save(evento.capture());
         assertThat(evento.getValue().getTipoEvento()).isEqualTo("PreferenciasActualizadas");
         return json.readTree(evento.getValue().getPayload());
     }
@@ -185,6 +186,7 @@ class PreferenciasYPerfilServicioTest {
 
         assertThat(perfilServicio.cambiarNivel(ana.getId(), NivelExperiencia.AVANZADO).perfil().getNivel())
             .isEqualTo(NivelExperiencia.AVANZADO);
+        assertThat(eventoPublicado().path("nivelExperiencia").stringValue()).isEqualTo("AVANZADO");
         assertThat(perfilServicio.intereses(ana.getId())).isSameAs(perfil);
 
         perfilServicio.reemplazarIntereses(ana.getId(), Set.of("NYSE"), Set.of("SALUD", "ENERGIA"));

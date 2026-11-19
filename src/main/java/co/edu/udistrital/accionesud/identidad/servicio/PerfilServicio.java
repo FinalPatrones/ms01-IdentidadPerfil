@@ -39,7 +39,10 @@ public class PerfilServicio {
         return new VistaUsuario(usuario, perfiles.findById(usuarioId).orElse(null), reloj.instant());
     }
 
-    /** Solo los inversionistas tienen perfil bursátil; los internos reciben 409. */
+    /**
+     * Solo los inversionistas tienen perfil bursátil; los internos reciben 409. Publica E02 con el
+     * nivel nuevo para que ms10 lo refleje en los tipos de usuario de la junta (escenario 9).
+     */
     @Transactional
     public VistaUsuario cambiarNivel(UUID usuarioId, NivelExperiencia nivel) {
         Usuario usuario = buscar(usuarioId);
@@ -47,6 +50,7 @@ public class PerfilServicio {
         Instant ahora = reloj.instant();
         perfil.cambiarNivel(nivel, ahora);
         perfiles.save(perfil);
+        preferencias.publicar(usuario, preferencias.notificaciones(usuario), perfil, ahora);
         return new VistaUsuario(usuario, perfil, ahora);
     }
 
