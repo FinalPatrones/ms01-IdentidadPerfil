@@ -6,6 +6,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 19-nov · Usuarios sin rol inversionista: el administrador puede quitar INVERSIONISTA (queda al menos un rol) y devolverlo solo a quien tiene perfil de inversionista. Rama `feat/ms01/administracion/roles-sin-inversionista`. Apunte `2026-11-19-roles-sin-inversionista.md`.
+
 - [x] 15-nov · `avatar` en `/interno/comisionistas` y `GET /interno/usuarios/{id}/avatar` para ms12: el catálogo y la cartera muestran la foto que subió el usuario (antes, siempre el ícono).
 - [x] 15-nov · **Foto de perfil y avatar de color (AUD-232, S6-23 · HU-13 CA4–CA6).** Migración V10 (`usuario_avatar` + backfill con el color de cada usuario existente), evento de dominio `UsuarioCreado` (registro, admin e inicial), SVG circular subido a db21 tras el commit en hilo propio, reconciliador, `PUT/DELETE /usuarios/me/avatar` (PNG 256 × 256 recortado por el navegador; ms01 valida, vuelve a enmascarar y reescribe sin metadatos), `GET /usuarios/{id}/avatar` con permisos comisionista ↔ cliente (ms12, falla cerrado) y `avatar` en `/usuarios/me`. Rama `feat/ms01/perfil/foto-perfil-avatar`. Apunte `2026-11-15-foto-perfil-avatar.md`.
 - [x] 15-nov · `GET /interno/comisionistas` y `/interno/comisionistas/{id}` para el catálogo de ms12 (escenario 6): rol COMISIONISTA, cuenta habilitada y certificación vigente, sin correo ni teléfono. Rama `feat/ms01/asesoria/comisionistas-internos`.

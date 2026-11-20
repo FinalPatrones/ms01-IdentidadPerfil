@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
 import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.repositorio.CertificacionRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.PerfilRepositorio;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
 import co.edu.udistrital.accionesud.identidad.sesion.SesionServicio;
 import jakarta.persistence.criteria.Expression;
@@ -34,7 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Administración de usuarios internos, roles y estado (S3-09 · HU-09 · RF-40 ·
- * CU-26). Reglas: el rol INVERSIONISTA solo nace con el registro; COMISIONISTA exige
+ * CU-26). Reglas: el rol INVERSIONISTA nace con el registro, se puede quitar y solo se
+ * devuelve a quien tiene perfil de inversionista; queda al menos un rol; COMISIONISTA exige
  * certificación; nunca queda la plataforma sin un administrador habilitado y nadie
  * se desactiva ni se quita el rol de administrador a sí mismo. Cada cambio queda en
  * el log de auditoría ({@code auditoria}) y revoca los access tokens del afectado.
@@ -55,16 +57,18 @@ public class AdministracionServicio {
     private final SecureRandom aleatorio = new SecureRandom();
     private final UsuarioRepositorio usuarios;
     private final CertificacionRepositorio certificaciones;
+    private final PerfilRepositorio perfiles;
     private final EstadoServicio estados;
     private final SesionServicio sesiones;
     private final PasswordEncoder codificador;
     private final Clock reloj;
 
     public AdministracionServicio(
-            UsuarioRepositorio usuarios, CertificacionRepositorio certificaciones, EstadoServicio estados,
-            SesionServicio sesiones, PasswordEncoder codificador, Clock reloj) {
+            UsuarioRepositorio usuarios, CertificacionRepositorio certificaciones, PerfilRepositorio perfiles,
+            EstadoServicio estados, SesionServicio sesiones, PasswordEncoder codificador, Clock reloj) {
         this.usuarios = usuarios;
         this.certificaciones = certificaciones;
+        this.perfiles = perfiles;
         this.estados = estados;
         this.sesiones = sesiones;
         this.codificador = codificador;
@@ -154,20 +158,24 @@ public class AdministracionServicio {
     }
 
     /**
-     * INVERSIONISTA no cambia, quedan uno o más roles y todos internos, y nadie deja la
-     * plataforma sin administradores ni se quita a sí mismo el rol.
+     * Quedan uno o más roles; INVERSIONISTA se puede quitar (el usuario no tiene que ser
+     * inversionista) y solo se vuelve a asignar a quien se registró como inversionista, porque
+     * exige el perfil bursátil y la cuenta en el custodio que nacen con el registro. Nadie deja
+     * la plataforma sin administradores ni se quita a sí mismo el rol.
      */
     private void validarCambioDeRoles(Usuario usuario, Set<Rol> anteriores, Set<Rol> roles, UUID actorId) {
-        if (anteriores.contains(Rol.INVERSIONISTA) != roles.contains(Rol.INVERSIONISTA)) {
-            throw new DatosRegistroInvalidosException(Map.of(
-                CAMPO_ROLES, "el rol INVERSIONISTA no se asigna ni se retira aquí: nace con el registro"));
+        if (roles.isEmpty()) {
+            throw new DatosRegistroInvalidosException(Map.of(CAMPO_ROLES, "debe tener al menos un rol"));
+        }
+        if (!anteriores.contains(Rol.INVERSIONISTA) && roles.contains(Rol.INVERSIONISTA)
+                && !perfiles.existsById(usuario.getId())) {
+            throw new DatosRegistroInvalidosException(Map.of(CAMPO_ROLES,
+                "INVERSIONISTA solo se asigna a quien se registró como inversionista "
+                    + "(perfil y cuenta en el custodio)"));
         }
         Set<Rol> internos = EnumSet.noneOf(Rol.class);
         internos.addAll(roles);
         internos.remove(Rol.INVERSIONISTA);
-        if (roles.isEmpty()) {
-            throw new DatosRegistroInvalidosException(Map.of(CAMPO_ROLES, "debe tener al menos un rol"));
-        }
         validarRolesInternos(internos, true);
         if (anteriores.contains(Rol.ADMINISTRADOR) && !roles.contains(Rol.ADMINISTRADOR)) {
             validarPerdidaDeAdministrador(usuario, actorId);
