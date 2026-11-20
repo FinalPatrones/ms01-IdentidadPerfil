@@ -20,6 +20,7 @@ import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
 import co.edu.udistrital.accionesud.identidad.eventos.FabricaEventos;
 import co.edu.udistrital.accionesud.identidad.repositorio.CertificacionRepositorio;
 import co.edu.udistrital.accionesud.identidad.repositorio.OutboxRepositorio;
+import co.edu.udistrital.accionesud.identidad.repositorio.PerfilRepositorio;
 import co.edu.udistrital.accionesud.identidad.repositorio.UsuarioRepositorio;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio.DetalleUsuario;
 import co.edu.udistrital.accionesud.identidad.servicio.AdministracionServicio.SolicitudInterno;
@@ -51,6 +52,7 @@ class AdministracionServicioTest {
     private final JsonMapper json = JsonMapper.builder().build();
     private UsuarioRepositorio usuarios;
     private CertificacionRepositorio certificaciones;
+    private PerfilRepositorio perfiles;
     private OutboxRepositorio outbox;
     private SesionServicio sesiones;
     private AdministracionServicio servicio;
@@ -61,13 +63,15 @@ class AdministracionServicioTest {
     void preparar() {
         usuarios = mock(UsuarioRepositorio.class);
         certificaciones = mock(CertificacionRepositorio.class);
+        perfiles = mock(PerfilRepositorio.class);
         outbox = mock(OutboxRepositorio.class);
         sesiones = mock(SesionServicio.class);
         PasswordEncoder codificador = mock(PasswordEncoder.class);
         when(codificador.encode(anyString())).thenReturn("hash-aleatorio");
         Clock reloj = Clock.fixed(Fixtures.AHORA, ZoneOffset.UTC);
         EstadoServicio estados = new EstadoServicio(usuarios, outbox, new FabricaEventos(json), sesiones, reloj);
-        servicio = new AdministracionServicio(usuarios, certificaciones, estados, sesiones, codificador, reloj);
+        servicio = new AdministracionServicio(
+            usuarios, certificaciones, perfiles, estados, sesiones, codificador, reloj);
         administrador = Usuario.nuevoInterno("admin@ejemplo.com", "Admin", "UD", Fixtures.TELEFONO,
             Set.of(Rol.ADMINISTRADOR), "h", Fixtures.AHORA);
         ana = Fixtures.usuario("hash");
@@ -144,10 +148,28 @@ class AdministracionServicioTest {
     }
 
     @Test
+    void elRolInversionistaSePuedeQuitarYSoloVuelveAQuienTienePerfil() {
+        UUID actor = administrador.getId();
+        servicio.cambiarRoles(ana.getId(), EnumSet.of(Rol.JUNTA_DIRECTIVA), null, actor);
+        assertThat(ana.getRoles()).containsExactly(Rol.JUNTA_DIRECTIVA);
+        verify(sesiones).invalidarAccesos(ana);
+
+        when(perfiles.existsById(ana.getId())).thenReturn(true);
+        servicio.cambiarRoles(ana.getId(), EnumSet.of(Rol.INVERSIONISTA, Rol.JUNTA_DIRECTIVA), null, actor);
+        assertThat(ana.getRoles()).containsExactlyInAnyOrder(Rol.INVERSIONISTA, Rol.JUNTA_DIRECTIVA);
+
+        Usuario carla = Usuario.nuevoInterno("carla@ejemplo.com", "Carla", "UD", Fixtures.TELEFONO,
+            Set.of(Rol.OFICIAL_CUMPLIMIENTO), "h", Fixtures.AHORA);
+        when(usuarios.findById(carla.getId())).thenReturn(Optional.of(carla));
+        assertThatThrownBy(() -> servicio.cambiarRoles(carla.getId(),
+            EnumSet.of(Rol.INVERSIONISTA, Rol.OFICIAL_CUMPLIMIENTO), null, actor))
+            .isInstanceOfSatisfying(DatosRegistroInvalidosException.class,
+                e -> assertThat(e.getErrores().get("roles")).contains("se registró como inversionista"));
+    }
+
+    @Test
     void cambiarRolesAplicaLasReglas() {
         UUID actor = administrador.getId();
-        assertThatThrownBy(() -> servicio.cambiarRoles(ana.getId(), EnumSet.of(Rol.JUNTA_DIRECTIVA), null, actor))
-            .isInstanceOf(DatosRegistroInvalidosException.class);
         assertThatThrownBy(() -> servicio.cambiarRoles(ana.getId(),
             EnumSet.of(Rol.INVERSIONISTA, Rol.COMISIONISTA), null, actor))
             .isInstanceOfSatisfying(DatosRegistroInvalidosException.class,

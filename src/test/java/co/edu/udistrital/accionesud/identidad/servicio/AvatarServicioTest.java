@@ -157,6 +157,14 @@ class AvatarServicioTest {
     }
 
     @Test
+    void laVistaInternaSoloExisteParaUsuariosQueExisten() {
+        when(usuarios.existsById(ana.getId())).thenReturn(true);
+        assertThat(servicio.vistaInterna(ana.getId())).get().extracting(VistaAvatar::tipo)
+            .isEqualTo(TipoAvatar.PREDETERMINADO);
+        assertThat(servicio.vistaInterna(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
     void laVistaTraeColorYUrlVersionada() {
         VistaAvatar vista = servicio.vista(ana.getId());
         assertThat(vista.tipo()).isEqualTo(TipoAvatar.PREDETERMINADO);
