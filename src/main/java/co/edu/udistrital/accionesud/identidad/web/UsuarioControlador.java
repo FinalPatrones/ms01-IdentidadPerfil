@@ -107,7 +107,8 @@ public class UsuarioControlador {
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Actualizar mi nivel bursátil",
         description = "Los datos que exige el bróker se corrigen en PUT /usuarios/me/datos-broker; "
-            + "el correo y el teléfono, con verificación (HU-13 CA3, pendiente).")
+            + "el correo y el teléfono, con verificación (HU-13 CA3, pendiente). "
+            + "Publica PreferenciasActualizadas (E02) con el nivel nuevo para ms10.")
     @ApiResponse(responseCode = "200", description = "Datos actualizados")
     @ApiResponse(responseCode = "400", description = "Nivel inválido")
     @ApiResponse(responseCode = "409", description = SIN_PERFIL)

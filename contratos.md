@@ -181,7 +181,7 @@ Expuestas a otros servicios (red backend):
 | `UsuarioEstadoCambiado` | `/critico` → `/soporte` | ms04, ms08, ms09, ms13 |
 | `DatosBrokerActualizados` (E34, 12-nov) | `/critico` → `/soporte` | ms05 (reintenta la cuenta en Alpaca), ms09 |
 
-`PreferenciasActualizadas` (E02) lleva la foto completa: `{ usuarioId, notificaciones: [{ evento, canales }] con los 8 eventos, interesesMercado, interesesSector }`; sale al guardar notificaciones o intereses. Mientras un usuario nunca lo haya publicado, ms08 debe aplicar las predeterminadas (todo por EMAIL). `UsuarioEstadoCambiado` (E03): `{ usuarioId, estadoAnterior, estadoNuevo, motivo, actorId }`, con `actorId: null` cuando el cambio viene de un evento de ms09. `DatosBrokerActualizados` (E34): `{ usuarioId }`, sin datos personales; ms05 los vuelve a pedir a `/interno/usuarios/{id}/datos-broker`.
+`PreferenciasActualizadas` (E02) lleva la foto completa: `{ usuarioId, notificaciones: [{ evento, canales }] con los 8 eventos, interesesMercado, interesesSector, nivelExperiencia }` (`PRINCIPIANTE` \| `INTERMEDIO` \| `AVANZADO`, `null` sin perfil; 18-nov, para los tipos de usuario del dashboard de la junta en ms10); sale al guardar notificaciones, intereses o el nivel. Mientras un usuario nunca lo haya publicado, ms08 debe aplicar las predeterminadas (todo por EMAIL). `UsuarioEstadoCambiado` (E03): `{ usuarioId, estadoAnterior, estadoNuevo, motivo, actorId }`, con `actorId: null` cuando el cambio viene de un evento de ms09. `DatosBrokerActualizados` (E34): `{ usuarioId }`, sin datos personales; ms05 los vuelve a pedir a `/interno/usuarios/{id}/datos-broker`.
 
 ## Eventos consumidos
 

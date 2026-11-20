@@ -6,6 +6,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 18-nov · `PreferenciasActualizadas` (E02) con `nivelExperiencia`, y se publica también al cambiar el nivel; para los tipos de usuario del dashboard de la junta (ms10). Rama `feat/ms01/perfil/nivel-en-preferencias`.
+
 - [x] 19-nov · Usuarios sin rol inversionista: el administrador puede quitar INVERSIONISTA (queda al menos un rol) y devolverlo solo a quien tiene perfil de inversionista. Rama `feat/ms01/administracion/roles-sin-inversionista`. Apunte `2026-11-19-roles-sin-inversionista.md`.
 
 - [x] 15-nov · `avatar` en `/interno/comisionistas` y `GET /interno/usuarios/{id}/avatar` para ms12: el catálogo y la cartera muestran la foto que subió el usuario (antes, siempre el ícono).

@@ -101,7 +101,7 @@ public class PreferenciasServicio {
         }
     }
 
-    /** Deja E02 en el outbox con la foto actual de notificaciones e intereses. */
+    /** Deja E02 en el outbox con la foto actual de notificaciones, intereses y nivel bursátil. */
     void publicar(Usuario usuario, PreferenciasNotificacion preferencias, Perfil perfil, Instant ahora) {
         List<Map<String, Object>> lista = new ArrayList<>();
         preferencias.porEvento().forEach((evento, canales) -> {
@@ -115,6 +115,8 @@ public class PreferenciasServicio {
         datos.put("notificaciones", lista);
         datos.put("interesesMercado", perfil == null ? List.of() : List.copyOf(perfil.getInteresesMercado()));
         datos.put("interesesSector", perfil == null ? List.of() : List.copyOf(perfil.getInteresesSector()));
+        // Nivel bursátil declarado: ms10 separa principiantes y experimentados en el dashboard de la junta.
+        datos.put("nivelExperiencia", perfil == null || perfil.getNivel() == null ? null : perfil.getNivel().name());
         outbox.save(eventos.nuevo(EVENTO_PREFERENCIAS, "Usuario", usuario.getId(), datos, ahora));
     }
 
