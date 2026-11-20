@@ -12,7 +12,7 @@ import java.util.Set;
 
 /**
  * Cuerpo de {@code PATCH /admin/usuarios/{id}/roles}: el conjunto completo de roles.
- * INVERSIONISTA debe quedar igual que estaba (nace con el registro).
+ * Al menos uno. INVERSIONISTA se puede quitar y solo vuelve a quien se registró como inversionista.
  */
 public record SolicitudRolesDto(
         @NotEmpty @Size(max = 5)

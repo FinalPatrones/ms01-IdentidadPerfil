@@ -92,8 +92,9 @@ public class AdminUsuariosControlador {
 
     @Operation(summary = "Reemplazar los roles",
         description = "El cambio se refleja en el siguiente token (HU-09 CA1): los access tokens vigentes del "
-            + "usuario se revocan. INVERSIONISTA no se asigna ni se retira; no se puede quitar el rol al último "
-            + "administrador habilitado ni a uno mismo.")
+            + "usuario se revocan. Debe quedar al menos un rol. INVERSIONISTA se puede quitar y solo se vuelve a "
+            + "asignar a quien se registró como inversionista; no se puede quitar el rol al último administrador "
+            + "habilitado ni a uno mismo.")
     @ApiResponse(responseCode = "200", description = "Roles actualizados")
     @ApiResponse(responseCode = "400", description = "Roles inválidos o comisionista sin certificación")
     @ApiResponse(responseCode = "404", description = "No existe")
