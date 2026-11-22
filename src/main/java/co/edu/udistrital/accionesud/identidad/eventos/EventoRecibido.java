@@ -41,6 +41,14 @@ public record EventoRecibido(UUID eventId, String tipo, Instant ocurridoEn, Json
         return instante(cuerpo, campo);
     }
 
+    public int enteroPositivo(String campo) {
+        JsonNode valor = cuerpo.path(campo);
+        if (!valor.isIntegralNumber() || !valor.canConvertToInt() || valor.intValue() <= 0) {
+            throw new EventoInvalidoException("el campo " + campo + " debe ser un entero positivo");
+        }
+        return valor.intValue();
+    }
+
     /** Arreglo de textos; vacío si el campo falta o es nulo. */
     public List<String> textos(String campo) {
         JsonNode valor = cuerpo.path(campo);

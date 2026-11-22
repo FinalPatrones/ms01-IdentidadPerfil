@@ -52,6 +52,7 @@ import co.edu.udistrital.accionesud.identidad.servicio.CuentaInactivaException;
 import co.edu.udistrital.accionesud.identidad.servicio.CuentaSinVerificarException;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio.DatosParaBroker;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.IdentificacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.DocumentoYaRegistradoException;
 import co.edu.udistrital.accionesud.identidad.servicio.EnviosAgotadosException;
@@ -128,6 +129,9 @@ class AuthControladorTest {
     private DatosBrokerServicio datosBroker;
 
     @MockitoBean
+    private IdentificacionServicio identificaciones;
+
+    @MockitoBean
     private SesionServicio sesiones;
 
     @MockitoBean
@@ -147,6 +151,22 @@ class AuthControladorTest {
 
     private static MockHttpServletRequestBuilder json(String ruta, String cuerpo) {
         return post(ruta).contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+    }
+
+    @Test
+    void laVersionDeIdentificacionSeConsultaSoloPorLaRutaInterna() throws Exception {
+        UUID usuarioId = UUID.randomUUID();
+        when(identificaciones.obtenerVersion(usuarioId, 2)).thenReturn(
+            new IdentificacionServicio.VersionIdentificacion(usuarioId, 2, Map.of("nombre", "Ana")));
+        mvc.perform(get("/interno/usuarios/" + usuarioId + "/identificacion/versiones/2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.versionDatos").value(2))
+            .andExpect(jsonPath("$.campos.nombre").value("Ana"));
+        when(identificaciones.obtenerVersion(usuarioId, 3)).thenThrow(new UsuarioNoEncontradoException());
+        mvc.perform(get("/interno/usuarios/" + usuarioId + "/identificacion/versiones/3"))
+            .andExpect(status().isNotFound());
+        mvc.perform(get("/usuarios/" + usuarioId + "/identificacion/versiones/2"))
+            .andExpect(status().isUnauthorized());
     }
 
     @Test

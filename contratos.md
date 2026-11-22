@@ -24,7 +24,7 @@
 | POST | `/auth/contrasena/restablecer` | Público | Cambia la contraseña con el código y cierra todas las sesiones. |
 | GET | `/auth/verificar` | Gateway (inf01) | Subpetición `auth_request`: valida firma, expiración y revocación del token. |
 | GET | `/.well-known/jwks.json` | Público | Llaves públicas para validar los JWT. |
-| GET, PATCH | `/usuarios/me` | JWT | Consulta los datos; el PATCH cambia el nivel bursátil. `perfil.cuentaBrokerRechazo { motivo, campos[], interno }` aparece si Alpaca rechazó la cuenta. |
+| GET, PATCH | `/usuarios/me` | JWT | Consulta los datos y la sincronización de identificación. PATCH parcial de identificación/dirección y nivel bursátil (S6-36; detalle abajo). `perfil.cuentaBrokerRechazo` sigue representando el rechazo de apertura de cuenta. |
 | GET, PUT | `/usuarios/me/datos-broker` | JWT · inversionista | Datos con que se pidió la cuenta en Alpaca (documento enmascarado: `*******756`), `cuentaBrokerEstado`, `rechazo` y `corregible`. El PUT `{ nombre, apellido, identificacion { tipoDocumento, numeroDocumento (vacío = no cambia), fechaNacimiento, paisCiudadania, paisNacimiento, paisResidenciaFiscal }, direccion { linea, ciudad, departamento, codigoPostal, pais } }` guarda la corrección, deja la cuenta en `CORRECCION_ENVIADA` y publica `DatosBrokerActualizados`. 409 si Alpaca ya abrió la cuenta o el documento es de otro usuario (HU-08 CA3, 12-nov). |
 | PUT | `/usuarios/me/contrasena` | JWT | Cambia la contraseña con la actual y cierra todas las sesiones. |
 | GET, PUT | `/usuarios/me/intereses` | JWT · inversionista | Intereses de mercado y sector; el PUT publica `PreferenciasActualizadas`. |
@@ -110,8 +110,8 @@ Los errores siguen RFC 9457 (`application/problem+json`, con `detail`). Los 400 
 
 | Ruta | Cuerpo | Respuesta |
 |---|---|---|
-| `GET /usuarios/me` | — | 200 `{ id, correo, nombre, apellido, telefono, roles, estado, creadoEn, premium, perfil?: { nivelExperiencia, premiumHasta?, cuentaBrokerEstado?, interesesMercado, interesesSector } }`. `perfil` solo en inversionistas. Nunca el hash ni los datos del bróker. |
-| `PATCH /usuarios/me` | `{ nivelExperiencia }` | 200 como el GET · 400 · 409 si es un usuario interno (sin perfil). |
+| `GET /usuarios/me` | — | 200 `{ id, correo, nombre, apellido, telefono, roles, estado, creadoEn, premium, perfil?, avatar?, sincronizacionBroker?: { versionDatos, estado, motivo?, fecha } }`. La sincronización se omite hasta la primera edición enviada. Nunca devuelve documento, fecha de nacimiento ni dirección. |
+| `PATCH /usuarios/me` | Campos opcionales: `nivelExperiencia`, `nombre`, `apellido`, `identificacion`, `direccion` (S6-36, abajo). | 200 como el GET · 400 cuerpo sin campos o valores inválidos · 409 sin datos del bróker, documento ocupado o edición pendiente. El cambio exclusivo de nivel conserva su comportamiento y evento E02. |
 | `PUT /usuarios/me/contrasena` | `{ contrasenaActual, contrasenaNueva }` | 204, borra la cookie y revoca todas las sesiones (incluida la actual) · 400 con `errores.contrasenaActual` si no coincide o `errores.contrasenaNueva` si es inválida o igual a la actual. |
 | `GET, PUT /usuarios/me/intereses` | `{ interesesMercado: 0–10 códigos ^[A-Z][A-Z0-9]{1,9}$, interesesSector: 1–20 códigos ^[A-Z][A-Z0-9_]{1,29}$ }` | 200 con los intereses ordenados · 400 · 409 usuario interno. |
 | `GET, PUT /usuarios/me/preferencias/notificaciones` | `{ notificaciones: [{ evento, canales: [EMAIL\|SMS\|WHATSAPP\|TELEGRAM] (0–4) }] }` (máx. 8; un evento repetido es 400 en `notificaciones[i].evento`) | 200 `{ personalizadas, notificaciones }` con **todos** los eventos (`canales: []` = no se notifica). Mientras `personalizadas=false` rigen las predeterminadas: todos los eventos por EMAIL. Eventos: `ORDEN_EJECUTADA`, `ORDEN_RECHAZADA`, `ORDEN_CANCELADA`, `MERCADO_APERTURA`, `MERCADO_CIERRE`, `SALDO_ACTUALIZADO`, `RESUMEN_DIARIO`, `ALERTA_PRECIO`. |
@@ -194,3 +194,169 @@ Cola `ms01.eventos` de `/critico` (la declara inf05). Cada `eventId` se registra
 | `SuscripcionActivada` | ms11 | `perfil.premium_hasta = periodoFin`; revoca los access tokens para que el siguiente lleve `premium: true`. |
 | `SuscripcionCancelada` | ms11 | `premium_hasta = periodoFin` si `cancelarAlFinal`, si no `ocurridoEn`; revoca los access tokens. |
 | `CuentaBrokerCreada` | ms05 | Guarda `cuentaExternaId` y `estado` (`^[A-Z_]{2,30}$`) en el perfil. Con `estado: REJECTED` (12-nov) `cuentaExternaId` puede ser `null` y se guardan `motivo` (hasta 500), `campos` (`^[a-zA-Z.]{2,40}$`, tabla `perfil_cuenta_broker_campo`) e `interno`; cualquier otro estado los limpia. |
+
+## S6-36 · Sincronización de identificación con el bróker
+
+<!-- CU-34 / RF-57. HU-08 CA3 en el backlog; HU-05 CA3 en la especificación.
+     Un cambio guardado localmente NO se considera aplicado por Alpaca hasta su confirmación. -->
+
+Alcance: ms01 y contrato; ms05 y UI-PUB-04 se implementan aparte. Se guarda el dato local,
+se conserva su valor anterior y se marca `PENDIENTE`. Un rechazo deja `RECHAZADO`, con motivo y fecha;
+la UI debe mostrarlo como cambio no aplicado por el bróker. No se revierten los valores locales.
+El estado de sincronización es independiente de `perfil.cuentaBrokerEstado` (apertura de cuenta).
+
+### Edición parcial y campos configurables
+
+```json
+{
+  "nombre": "Ana María",
+  "identificacion": { "paisResidenciaFiscal": "COL" },
+  "direccion": { "ciudad": "Medellin", "departamento": "Antioquia" }
+}
+```
+
+Lista centralizada en `IdentificacionServicio.CAMPOS_MODIFICABLES`:
+
+- `nombre`, `apellido`.
+- `identificacion.tipoDocumento`, `identificacion.numeroDocumento`, `identificacion.fechaNacimiento`.
+- `identificacion.paisCiudadania`, `identificacion.paisNacimiento`, `identificacion.paisResidenciaFiscal`.
+- `direccion.linea`, `direccion.ciudad`, `direccion.departamento`, `direccion.codigoPostal`, `direccion.pais`.
+
+La lista es candidata: no afirma que Alpaca permita editar todos esos campos en una cuenta ACTIVE.
+Se puede recortar sin cambiar los eventos existentes. Las validaciones siguen el registro: nombres no
+vacíos hasta 80 caracteres, documento de 4–20 letras/números/guiones, tipo CC/CE/PASAPORTE, edad mínima,
+países ISO alfa-3 y límites de dirección. Cambiar solo el tipo conserva el número y recalcula su huella;
+la unicidad tipo+número también se valida. Ausente o `null` conserva el valor; no permite borrar datos
+obligatorios. Un documento vacío es inválido en este PATCH (el PUT anterior conserva su propia semántica).
+Correo, teléfono, declaraciones y origen de fondos quedan fuera de esta edición.
+
+Solo las diferencias efectivas generan historial, evento y versión nueva. Una petición sin diferencias
+no publica. Cada edición se serializa por usuario con un bloqueo de base de datos. Mientras una versión
+esté PENDIENTE, otra edición con diferencias devuelve 409: así no se adelanta un PATCH parcial al anterior.
+El cambio exclusivo de nivel sigue disponible; si se envía junto con identificación, ambos cambios son
+atómicos y el nivel conserva su evento de preferencias. Ningún valor del nivel entra en este evento.
+
+### DatosIdentificacionActualizados
+
+Mismo sobre JSON plano v1 que los demás eventos. `version` es la versión del contrato;
+`versionDatos` es el entero incremental de identificación por usuario, comenzando en 1.
+
+```json
+{
+  "eventId": "5af188a7-33eb-4eae-9cd3-5a1dfbf1634b",
+  "tipo": "DatosIdentificacionActualizados",
+  "version": 1,
+  "productor": "ms01",
+  "ocurridoEn": "2026-11-20T20:00:00Z",
+  "usuarioId": "427e3eb8-227b-4619-81c0-bdba3432189f",
+  "versionDatos": 1,
+  "origen": "EDICION_PERFIL",
+  "campos": ["direccion.ciudad", "direccion.departamento", "nombre"]
+}
+```
+
+`eventId` y `usuarioId`: UUID. `ocurridoEn`: UTC ISO-8601. `campos`: lista ordenada, sin repetidos,
+de nombres de campos modificados; **no contiene valores personales**. `origen` es `EDICION_PERFIL`
+o `CORRECCION_RECHAZO` si la edición anterior fue rechazada. Estado PENDIENTE, incremento de versión,
+valores, historial y fila de outbox se guardan en la **misma transacción**. El publicador habitual
+envía después el evento; no se publica directamente desde el servicio de edición.
+
+| Parámetro | Valor |
+|---|---|
+| Vhost | `/critico` (Shovel conserva la copia hacia `/soporte`) |
+| Exchange | `acciones.eventos`, topic, durable |
+| Routing key | `DatosIdentificacionActualizados` |
+| Cola destino | `ms05.eventos`, durable, DLQ `ms05.eventos.dlq` |
+| Binding requerido | `acciones.eventos` → `ms05.eventos`, clave `DatosIdentificacionActualizados` |
+
+**Comprobación de inf05:** `roles/bases_datos/defaults/main.yml` declara la cola de ms05 a partir de
+`inf02_consumidores.critico.ms05`, actualmente con `OrdenLista`, `UsuarioRegistrado`, `FondosDepositados`
+y `FondosRetirados`. El binding nuevo **todavía no existe**. Tampoco aparece allí `DatosBrokerActualizados`,
+aunque está documentado en el contrato anterior. La plantilla `rabbitmq-definiciones.json.j2` genera
+los bindings usando literalmente cada nombre de evento. No se modifica ni despliega inf05 en esta tarea.
+
+### Lectura interna de una versión
+
+El endpoint existente `GET /interno/usuarios/{id}/datos-broker` sirve para apertura/corrección de apertura:
+devuelve todos los datos actuales y no distingue versiones. S6-36 usa:
+
+`GET /interno/usuarios/{id}/identificacion/versiones/{versionDatos}` → 200:
+
+```json
+{
+  "usuarioId": "427e3eb8-227b-4619-81c0-bdba3432189f",
+  "versionDatos": 1,
+  "campos": {
+    "nombre": "Ana María",
+    "direccion.ciudad": "Medellin",
+    "direccion.departamento": "Antioquia"
+  }
+}
+```
+
+404 si no existe esa versión para ese usuario. Los nombres son rutas del dominio; ms05 los traduce
+al PATCH de Alpaca. Devuelve únicamente los valores enviados en esa versión, sin declaraciones,
+acuerdos, credenciales ni preferencias. Los reintentos obtienen la misma instantánea, incluso tras
+ediciones posteriores. El documento está cifrado en base de datos e historial y solo se descifra para
+esta respuesta interna. No registrar cuerpos, valores ni motivos de rechazo (RNF-10).
+
+Solo red backend, sin JWT según la convención existente. No agregar una ruta pública en inf01:
+`inf04-Despliegue/nginx/acciones-ud.conf` bloquea `/interno/` con 404; la configuración de documentación
+solo reenvía `/docs/`. El endpoint anterior y `DatosBrokerActualizados` no cambian.
+
+### Respuestas provisionales de ms05
+
+<!-- HU-08 CA3 (backlog) / HU-05 CA3 (especificación): un rechazo nunca confirma la edición. -->
+
+| Tipo (constante en ProcesadorEventos) | Campos adicionales al sobre v1 | Efecto |
+|---|---|---|
+| `CuentaBrokerActualizada` | `usuarioId` UUID, `versionDatos` entero positivo | SINCRONIZADO; sin motivo; fecha de procesamiento UTC |
+| `ActualizacionBrokerRechazada` | Los anteriores y `motivo` no vacío, máximo 300 caracteres | RECHAZADO; guarda motivo y fecha de procesamiento UTC |
+
+Publicador previsto `ms05`; `version: 1`, `ocurridoEn` UTC. No incluir documentos ni valores personales.
+El motivo debe ser un texto seguro para la UI, sin reproducir datos personales ni respuestas crudas de Alpaca.
+Ejemplo de rechazo (la confirmación omite `motivo`):
+
+```json
+{
+  "eventId": "ad87692d-c19e-4bcf-98bd-075a24084a0d",
+  "tipo": "ActualizacionBrokerRechazada",
+  "version": 1,
+  "productor": "ms05",
+  "ocurridoEn": "2026-11-20T20:00:05Z",
+  "usuarioId": "427e3eb8-227b-4619-81c0-bdba3432189f",
+  "versionDatos": 1,
+  "motivo": "Revisar la dirección de residencia"
+}
+```
+
+Bindings requeridos en `/critico`: `acciones.eventos` → `ms01.eventos`, claves `CuentaBrokerActualizada`
+y `ActualizacionBrokerRechazada`. **Ambos pendientes en inf05**, cuya lista actual de ms01 solo incluye
+los cinco eventos anteriores. Se reutilizan consumidor, reintentos y DLQ de ms01. Los nombres provisionales
+están centralizados en `ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA` y `ACTUALIZACION_BROKER_RECHAZADA`.
+
+Inbox por `eventId` y efecto se guardan juntos. Solo se aplica una respuesta si `versionDatos` coincide
+con la versión local PENDIENTE. Entregas repetidas, respuestas a otra versión y segundas respuestas con
+otro UUID se ignoran. Un formato inválido va a DLQ. Tras RECHAZADO, una corrección mediante el mismo PATCH
+genera otro evento con versión incrementada y origen CORRECCION_RECHAZO; limpia el motivo al quedar PENDIENTE.
+La corrección incluye también los campos de la edición rechazada que aún no fueron aplicados, conservando
+sus valores locales: si Alpaca rechazó nombre y ciudad, corregir la ciudad reenvía ambos. Así una confirmación
+no deja cambios anteriores sin aplicar. Son nombres de cambios pendientes, nunca valores en el evento.
+
+### Lectura para UI-PUB-04
+
+`GET /usuarios/me` y la respuesta del PATCH incluyen, desde el primer envío:
+
+```json
+{
+  "sincronizacionBroker": {
+    "versionDatos": 1,
+    "estado": "RECHAZADO",
+    "motivo": "Revisar la dirección de residencia",
+    "fecha": "2026-11-20T20:00:06Z"
+  }
+}
+```
+
+Sin envío previo se omite `sincronizacionBroker` (estado inicial vacío). En PENDIENTE o SINCRONIZADO
+se omite `motivo`. La UI no debe presentar PENDIENTE o RECHAZADO como un cambio ya aplicado en Alpaca.

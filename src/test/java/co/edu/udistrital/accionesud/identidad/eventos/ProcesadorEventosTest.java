@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.identidad.Fixtures;
 import co.edu.udistrital.accionesud.identidad.dominio.EstadoUsuario;
+import co.edu.udistrital.accionesud.identidad.dominio.EstadoSincronizacionBroker;
 import co.edu.udistrital.accionesud.identidad.dominio.NivelExperiencia;
 import co.edu.udistrital.accionesud.identidad.dominio.Perfil;
 import co.edu.udistrital.accionesud.identidad.dominio.Usuario;
@@ -38,6 +39,7 @@ class ProcesadorEventosTest {
 
     private final JsonMapper json = JsonMapper.builder().build();
     private InboxRepositorio inbox;
+    private UsuarioRepositorio usuarios;
     private PerfilRepositorio perfiles;
     private EstadoServicio estados;
     private SesionServicio sesiones;
@@ -48,7 +50,7 @@ class ProcesadorEventosTest {
     @BeforeEach
     void preparar() {
         inbox = mock(InboxRepositorio.class);
-        UsuarioRepositorio usuarios = mock(UsuarioRepositorio.class);
+        usuarios = mock(UsuarioRepositorio.class);
         perfiles = mock(PerfilRepositorio.class);
         estados = mock(EstadoServicio.class);
         sesiones = mock(SesionServicio.class);
@@ -57,6 +59,7 @@ class ProcesadorEventosTest {
         ana = Fixtures.usuario("h");
         perfil = new Perfil(ana.getId(), NivelExperiencia.INTERMEDIO, Set.of(), Set.of("TECNOLOGIA"), Fixtures.AHORA);
         when(usuarios.findById(ana.getId())).thenReturn(Optional.of(ana));
+        when(usuarios.bloquearIdentificacion(ana.getId())).thenReturn(Optional.of(ana));
         when(perfiles.findById(ana.getId())).thenReturn(Optional.of(perfil));
         when(inbox.registrar(any(), anyString(), any())).thenReturn(1);
         when(estados.cambiar(any(), any(), any(), any())).thenReturn(true);
@@ -67,6 +70,54 @@ class ProcesadorEventosTest {
             + "\"productor\":\"ms09\",\"ocurridoEn\":\"" + ocurrido + "\",\"usuarioId\":\"" + ana.getId() + "\""
             + extra + "}";
         return EventoRecibido.de(json.readTree(cuerpo));
+    }
+
+    @Test
+    void confirmaLaVersionPendienteEIgnoraOtraRespuestaInclusoConOtroId() {
+        ana.iniciarSincronizacionBroker(Fixtures.AHORA);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA, DESPUES,
+            ",\"versionDatos\":1"))).isEqualTo(Resultado.APLICADO);
+        assertThat(ana.getSincronizacionBrokerEstado()).isEqualTo(EstadoSincronizacionBroker.SINCRONIZADO);
+        assertThat(ana.getSincronizacionBrokerFecha()).isEqualTo(DESPUES);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.ACTUALIZACION_BROKER_RECHAZADA, DESPUES,
+            ",\"versionDatos\":1,\"motivo\":\"Rechazado\""))).isEqualTo(Resultado.IGNORADO);
+        assertThat(ana.getSincronizacionBrokerMotivo()).isNull();
+    }
+
+    @Test
+    void rechazaConMotivoYUnaRespuestaAntiguaNoConfirmaLaCorreccion() {
+        ana.iniciarSincronizacionBroker(Fixtures.AHORA);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.ACTUALIZACION_BROKER_RECHAZADA, DESPUES,
+            ",\"versionDatos\":1,\"motivo\":\"Revisar identificación\""))).isEqualTo(Resultado.APLICADO);
+        assertThat(ana.getSincronizacionBrokerEstado()).isEqualTo(EstadoSincronizacionBroker.RECHAZADO);
+        assertThat(ana.getSincronizacionBrokerMotivo()).isEqualTo("Revisar identificación");
+        ana.iniciarSincronizacionBroker(DESPUES);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA, DESPUES,
+            ",\"versionDatos\":1"))).isEqualTo(Resultado.IGNORADO);
+        assertThat(ana.getSincronizacionBrokerEstado()).isEqualTo(EstadoSincronizacionBroker.PENDIENTE);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA, DESPUES,
+            ",\"versionDatos\":2"))).isEqualTo(Resultado.APLICADO);
+    }
+
+    @Test
+    void laRespuestaRepetidaSeDeduplicaAntesDeBloquearElUsuario() {
+        when(inbox.registrar(any(), anyString(), any())).thenReturn(0);
+        assertThat(procesador.procesar(evento(ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA, DESPUES,
+            ",\"versionDatos\":1"))).isEqualTo(Resultado.REPETIDO);
+        verify(usuarios, never()).bloquearIdentificacion(any());
+    }
+
+    @Test
+    void lasRespuestasExigenVersionEnteraPositivaYMotivoCortoEnElRechazo() {
+        for (String version : new String[] {"null", "0", "-1", "1.5", "\"1\"", "2147483648"}) {
+            assertThatThrownBy(() -> procesador.procesar(evento(ProcesadorEventos.CUENTA_BROKER_ACTUALIZADA,
+                DESPUES, ",\"versionDatos\":" + version))).isInstanceOf(EventoInvalidoException.class);
+        }
+        assertThatThrownBy(() -> procesador.procesar(evento(ProcesadorEventos.ACTUALIZACION_BROKER_RECHAZADA,
+            DESPUES, ",\"versionDatos\":1"))).isInstanceOf(EventoInvalidoException.class);
+        assertThatThrownBy(() -> procesador.procesar(evento(ProcesadorEventos.ACTUALIZACION_BROKER_RECHAZADA,
+            DESPUES, ",\"versionDatos\":1,\"motivo\":\"" + "x".repeat(301) + "\"")))
+            .isInstanceOf(EventoInvalidoException.class);
     }
 
     @Test

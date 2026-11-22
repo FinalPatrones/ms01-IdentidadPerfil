@@ -76,6 +76,33 @@ Todos los demás servicios necesitan saber **quién** hace la petición y **qué
 
 Ver [docs/backlog.md](docs/backlog.md). La validación del JWT en inf01 (PV-06) quedó resuelta con `auth_request` contra `GET /auth/verificar`.
 
+## S6-36 · Edición de identificación y sincronización con Alpaca
+
+CU-34 / RF-57; **HU-08 CA3 en el backlog y HU-05 CA3 en la especificación**. El PATCH `/usuarios/me`
+acepta identificación y dirección parciales. Guarda los valores locales, historial (documento cifrado),
+una versión incremental por usuario, el estado PENDIENTE y `DatosIdentificacionActualizados` en el outbox,
+todo en una transacción. El evento solo lleva nombres de campos, sin valores personales. La lista candidata
+de campos está centralizada en `IdentificacionServicio.CAMPOS_MODIFICABLES`; debe recortarse cuando se acuerde
+qué admite Alpaca para cuentas activas. No se añaden librerías ni se cambian los eventos anteriores.
+
+GET `/usuarios/me` incluye `sincronizacionBroker { versionDatos, estado, motivo?, fecha }` desde el primer envío.
+Un dato guardado no se considera aplicado por el bróker hasta SINCRONIZADO. Una edición pendiente impide otra
+con diferencias (409); un rechazo permite corregir y enviar otra versión con origen CORRECCION_RECHAZO.
+Las respuestas provisionales `CuentaBrokerActualizada` y `ActualizacionBrokerRechazada` pasan por el inbox y
+solo resuelven la versión pendiente coincidente. El estado de apertura de la cuenta sigue siendo independiente.
+
+ms05 obtiene los valores exactos por `GET /interno/usuarios/{id}/identificacion/versiones/{versionDatos}`,
+solo en red backend; el endpoint anterior de datos del bróker no ofrece instantáneas por versión.
+Ni valores ni motivos deben registrarse en logs (RNF-10).
+
+**Infraestructura pendiente verificada en inf05:** existe `ms05.eventos` en `/critico`, pero falta su binding
+`DatosIdentificacionActualizados`; también faltan los bindings de ambas respuestas hacia `ms01.eventos`.
+El binding del evento anterior `DatosBrokerActualizados` tampoco aparece en esa lista. Esta tarea no modifica
+inf05, ms05 ni frontend. Contratos completos, ejemplos y bindings requeridos en [contratos.md](contratos.md#s6-36--sincronización-de-identificación-con-el-bróker).
+
+Migración nueva: [V11__sincronizacion_identificacion_broker.sql](src/main/resources/db/migration/V11__sincronizacion_identificacion_broker.sql).
+Validación en Windows: `mvnw.cmd test` y `mvnw.cmd verify` (pruebas, compilación estricta, Checkstyle, PMD y JaCoCo).
+
 ## Ejecución local
 
 Spring Boot 4.1.1, Maven, Java 17. Necesita PostgreSQL (db01, base `bd_identidad`), Redis (db05) y ms08 para enviar el código MFA. Flyway crea el esquema al arrancar (`src/main/resources/db/migration`).

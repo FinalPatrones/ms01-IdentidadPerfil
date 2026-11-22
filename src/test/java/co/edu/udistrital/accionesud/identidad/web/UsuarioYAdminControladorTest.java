@@ -52,6 +52,7 @@ import co.edu.udistrital.accionesud.identidad.servicio.CorreccionNoPermitidaExce
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicioTestAcceso;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
 import co.edu.udistrital.accionesud.identidad.servicio.ExencionMfaServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.IdentificacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilNoDisponibleException;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio.VistaUsuario;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
@@ -119,6 +120,9 @@ class UsuarioYAdminControladorTest {
     @MockitoBean
     private AvatarServicio avatares;
 
+    @MockitoBean
+    private IdentificacionServicio identificaciones;
+
     private Usuario ana;
     private Usuario admin;
     private String tokenAna;
@@ -146,6 +150,37 @@ class UsuarioYAdminControladorTest {
     }
 
     // Perfil ---------------------------------------------------------------------
+
+    @Test
+    void editarIdentificacionEsParcialYExponeLaSincronizacion() throws Exception {
+        ana.iniciarSincronizacionBroker(Fixtures.AHORA);
+        when(identificaciones.actualizar(eq(ana.getId()), any(), isNull()))
+            .thenReturn(new VistaUsuario(ana, null, Fixtures.AHORA));
+        mvc.perform(json(conAna(patch("/usuarios/me")),
+                "{\"nombre\":\"Ana María\",\"direccion\":{\"ciudad\":\"Medellin\"}}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.sincronizacionBroker.estado").value("PENDIENTE"))
+            .andExpect(jsonPath("$.sincronizacionBroker.versionDatos").value(1));
+        verify(identificaciones).actualizar(ana.getId(),
+            Map.of("nombre", "Ana María", "direccion.ciudad", "Medellin"), null);
+        ana.resolverSincronizacionBroker(1, "Datos no aceptados", Fixtures.AHORA);
+        when(perfiles.obtener(ana.getId())).thenReturn(new VistaUsuario(ana, null, Fixtures.AHORA));
+        mvc.perform(conAna(get("/usuarios/me")))
+            .andExpect(jsonPath("$.sincronizacionBroker.estado").value("RECHAZADO"))
+            .andExpect(jsonPath("$.sincronizacionBroker.motivo").value("Datos no aceptados"));
+    }
+
+    @Test
+    void editarIdentificacionValidaCamposYRequiereToken() throws Exception {
+        mvc.perform(json(conAna(patch("/usuarios/me")), "{}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(json(conAna(patch("/usuarios/me")),
+                "{\"nombre\":\"  \",\"identificacion\":{\"paisCiudadania\":\"XXX\"}}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(json(patch("/usuarios/me"), "{\"nombre\":\"Ana\"}"))
+            .andExpect(status().isUnauthorized());
+        verify(identificaciones, never()).actualizar(any(), any(), any());
+    }
 
     @Test
     void misDatosConPerfilYSinDatosSensibles() throws Exception {

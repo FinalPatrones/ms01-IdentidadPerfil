@@ -72,6 +72,19 @@ public class Usuario extends AbstractAggregateRoot<Usuario> {
     @Column(name = "mfa_exento", nullable = false)
     private boolean mfaExento;
 
+    @Column(name = "version_datos", nullable = false)
+    private int versionDatos;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sincronizacion_broker_estado")
+    private EstadoSincronizacionBroker sincronizacionBrokerEstado;
+
+    @Column(name = "sincronizacion_broker_motivo")
+    private String sincronizacionBrokerMotivo;
+
+    @Column(name = "sincronizacion_broker_fecha")
+    private Instant sincronizacionBrokerFecha;
+
     /** Requerido por JPA. */
     protected Usuario() {
     }
@@ -155,6 +168,43 @@ public class Usuario extends AbstractAggregateRoot<Usuario> {
     public void cambiarContrasena(String nuevoHash, Instant ahora) {
         hashContrasena = nuevoHash;
         actualizadoEn = ahora;
+    }
+
+    /** S6-36: el cambio local todavía no está confirmado por el bróker. */
+    @SuppressWarnings("PMD.NullAssignment") // NULL es la ausencia de rechazo definida en el contrato y la BD.
+    public void iniciarSincronizacionBroker(Instant ahora) {
+        versionDatos = Math.incrementExact(versionDatos);
+        sincronizacionBrokerEstado = EstadoSincronizacionBroker.PENDIENTE;
+        sincronizacionBrokerMotivo = null;
+        sincronizacionBrokerFecha = ahora;
+    }
+
+    /** Solo la primera respuesta a la versión pendiente puede completar el cambio. */
+    public boolean resolverSincronizacionBroker(int version, String motivo, Instant ahora) {
+        if (version != versionDatos || sincronizacionBrokerEstado != EstadoSincronizacionBroker.PENDIENTE) {
+            return false;
+        }
+        sincronizacionBrokerEstado = motivo == null
+            ? EstadoSincronizacionBroker.SINCRONIZADO : EstadoSincronizacionBroker.RECHAZADO;
+        sincronizacionBrokerMotivo = motivo;
+        sincronizacionBrokerFecha = ahora;
+        return true;
+    }
+
+    public int getVersionDatos() {
+        return versionDatos;
+    }
+
+    public EstadoSincronizacionBroker getSincronizacionBrokerEstado() {
+        return sincronizacionBrokerEstado;
+    }
+
+    public String getSincronizacionBrokerMotivo() {
+        return sincronizacionBrokerMotivo;
+    }
+
+    public Instant getSincronizacionBrokerFecha() {
+        return sincronizacionBrokerFecha;
     }
 
     /** Invalida los access tokens emitidos hasta ahora (los que llevan una versión menor). */

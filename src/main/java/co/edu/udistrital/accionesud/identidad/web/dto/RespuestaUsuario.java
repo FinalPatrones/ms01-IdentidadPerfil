@@ -17,7 +17,8 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RespuestaUsuario(
         UUID id, String correo, String nombre, String apellido, String telefono, List<String> roles,
-        String estado, Instant creadoEn, boolean premium, PerfilBursatil perfil, RespuestaAvatar avatar) {
+        String estado, Instant creadoEn, boolean premium, PerfilBursatil perfil, RespuestaAvatar avatar,
+        SincronizacionBroker sincronizacionBroker) {
 
     public static RespuestaUsuario de(VistaUsuario vista) {
         return de(vista, null);
@@ -33,7 +34,20 @@ public record RespuestaUsuario(
             usuario.getCreadoEn(), vista.premium(), perfil == null ? null : new PerfilBursatil(
                 perfil.getNivel().name(), perfil.getPremiumHasta(), perfil.getCuentaBrokerEstado(),
                 rechazoDe(perfil), List.copyOf(perfil.getInteresesMercado()),
-                List.copyOf(perfil.getInteresesSector())), RespuestaAvatar.de(avatar));
+                List.copyOf(perfil.getInteresesSector())), RespuestaAvatar.de(avatar),
+            usuario.getSincronizacionBrokerEstado() == null ? null : new SincronizacionBroker(
+                usuario.getVersionDatos(), usuario.getSincronizacionBrokerEstado().name(),
+                usuario.getSincronizacionBrokerMotivo(), usuario.getSincronizacionBrokerFecha()));
+    }
+
+    /** El dato local no se da por aplicado en Alpaca hasta recibir SINCRONIZADO (UI-PUB-04). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record SincronizacionBroker(int versionDatos, String estado, String motivo, Instant fecha) {
+
+        @Override
+        public String toString() {
+            return "SincronizacionBroker[versionDatos=" + versionDatos + ", estado=" + estado + "]";
+        }
     }
 
     private static RechazoCuenta rechazoDe(Perfil perfil) {
