@@ -51,7 +51,7 @@ public record SolicitudRegistroDto(
             description = "Autorización de tratamiento de datos; versión, fecha e IP las pone el servidor"
         )
         @NotNull @AssertTrue(message = "debe autorizar el tratamiento de sus datos personales")
-        Boolean autorizaTratamientoDatos) {e
+        Boolean autorizaTratamientoDatos) {
     static final String TIPOS_DOCUMENTO = "CC|CE|PASAPORTE";
     static final String ORIGENES = "EMPLEO|AHORROS|INVERSIONES|HERENCIA|NEGOCIO|FAMILIA";
     static final String NIVELES = "PRINCIPIANTE|INTERMEDIO|AVANZADO";
