@@ -6,6 +6,7 @@ import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContrasenaServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.CorreccionDatosBrokerServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosRegistroInvalidosException;
+import co.edu.udistrital.accionesud.identidad.servicio.IdentificacionServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PerfilServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.TelegramServicio;
@@ -16,7 +17,7 @@ import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaMisDatosBroker;
 import co.edu.udistrital.accionesud.identidad.web.dto.RespuestaUsuario;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudCambioContrasenaDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudDatosBrokerDto;
-import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudNivelDto;
+import co.edu.udistrital.accionesud.identidad.web.dto.SolicitudEdicionPerfilDto;
 import co.edu.udistrital.accionesud.identidad.web.dto.VisualizacionDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -54,10 +55,12 @@ public class UsuarioControlador {
     private final CookieSesion cookie;
     private final CorreccionDatosBrokerServicio correcciones;
     private final AvatarServicio avatares;
+    private final IdentificacionServicio identificaciones;
 
     public UsuarioControlador(PerfilServicio perfiles, PreferenciasServicio preferencias,
             ContrasenaServicio contrasenas, TelegramServicio telegram, CookieSesion cookie,
-            CorreccionDatosBrokerServicio correcciones, AvatarServicio avatares) {
+            CorreccionDatosBrokerServicio correcciones, AvatarServicio avatares,
+            IdentificacionServicio identificaciones) {
         this.perfiles = perfiles;
         this.preferencias = preferencias;
         this.contrasenas = contrasenas;
@@ -65,6 +68,7 @@ public class UsuarioControlador {
         this.cookie = cookie;
         this.correcciones = correcciones;
         this.avatares = avatares;
+        this.identificaciones = identificaciones;
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Consultar mis datos",
@@ -105,20 +109,28 @@ public class UsuarioControlador {
         return RespuestaMisDatosBroker.de(correcciones.corregir(usuario(token), cuerpo.aCorreccion()));
     }
 
-    @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Actualizar mi nivel bursátil",
-        description = "Los datos que exige el bróker se corrigen en PUT /usuarios/me/datos-broker; "
-            + "el correo y el teléfono, con verificación (HU-13 CA3, pendiente). "
-            + "Publica PreferenciasActualizadas (E02) con el nivel nuevo para ms10.")
+    @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Actualizar mi perfil e identificación",
+        description = "S6-36: identificación y dirección parciales; guarda historial y deja sincronización "
+            + "PENDIENTE con DatosIdentificacionActualizados. No significa que Alpaca haya aplicado el cambio. "
+            + "Nivel bursátil conserva PreferenciasActualizadas. Correo y teléfono no se editan aquí.")
     @ApiResponse(responseCode = "200", description = "Datos actualizados")
     @ApiResponse(responseCode = "400", description = "Nivel inválido")
-    @ApiResponse(responseCode = "409", description = SIN_PERFIL)
+    @ApiResponse(responseCode = "409", description = "Sin datos del bróker, documento ocupado o edición pendiente")
     @PatchMapping
     public RespuestaUsuario actualizar(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token,
-            @Valid @RequestBody SolicitudNivelDto cuerpo) {
+            @Valid @RequestBody SolicitudEdicionPerfilDto cuerpo) {
         UUID id = usuario(token);
-        return RespuestaUsuario.de(
-            perfiles.cambiarNivel(id, NivelExperiencia.valueOf(cuerpo.nivelExperiencia())), avatares.vista(id));
+        Map<String, String> cambios = cuerpo.cambios();
+        NivelExperiencia nivel = cuerpo.nivelExperiencia() == null
+            ? null : NivelExperiencia.valueOf(cuerpo.nivelExperiencia());
+        if (cambios.isEmpty()) {
+            if (nivel == null) {
+                throw new DatosRegistroInvalidosException(Map.of("campos", "indique al menos un campo modificable"));
+            }
+            return RespuestaUsuario.de(perfiles.cambiarNivel(id, nivel), avatares.vista(id));
+        }
+        return RespuestaUsuario.de(identificaciones.actualizar(id, cambios, nivel), avatares.vista(id));
     }
 
     @Operation(tags = OpenApiConfig.TAG_PERFIL, summary = "Cambiar mi contraseña",

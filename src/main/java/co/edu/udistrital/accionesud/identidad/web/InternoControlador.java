@@ -4,6 +4,8 @@ import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.servicio.AvatarServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ComisionistasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.DatosBrokerServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.IdentificacionServicio;
+import co.edu.udistrital.accionesud.identidad.servicio.IdentificacionServicio.VersionIdentificacion;
 import co.edu.udistrital.accionesud.identidad.servicio.PreferenciasServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.web.dto.ComisionistaInterno;
@@ -33,13 +35,25 @@ public class InternoControlador {
     private final PreferenciasServicio preferencias;
     private final ComisionistasServicio catalogoComisionistas;
     private final AvatarServicio avatares;
+    private final IdentificacionServicio identificaciones;
 
     public InternoControlador(DatosBrokerServicio servicio, PreferenciasServicio preferencias,
-            ComisionistasServicio comisionistas, AvatarServicio avatares) {
+            ComisionistasServicio comisionistas, AvatarServicio avatares, IdentificacionServicio identificaciones) {
         this.servicio = servicio;
         this.preferencias = preferencias;
         this.catalogoComisionistas = comisionistas;
         this.avatares = avatares;
+        this.identificaciones = identificaciones;
+    }
+
+    /** S6-36: solo red backend; valores de la versión referida por el evento, nunca registrar el cuerpo. */
+    @Operation(summary = "Identificación modificada en una versión (ms05)",
+        description = "Solo valores de campos modificados. Documento descifrado únicamente en esta respuesta interna.")
+    @ApiResponse(responseCode = "200", description = "Valores inmutables de la edición")
+    @ApiResponse(responseCode = "404", description = "No existe esa versión para el usuario")
+    @GetMapping("/usuarios/{id}/identificacion/versiones/{versionDatos}")
+    public VersionIdentificacion versionIdentificacion(@PathVariable UUID id, @PathVariable int versionDatos) {
+        return identificaciones.obtenerVersion(id, versionDatos);
     }
 
     /** Comisionistas habilitados y con certificación vigente (catálogo de ms12, escenario 6). */

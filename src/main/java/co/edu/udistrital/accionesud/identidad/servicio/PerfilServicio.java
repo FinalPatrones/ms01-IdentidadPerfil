@@ -14,8 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Datos del usuario autenticado (HU-13 · RF-57 · CU-34): consulta, nivel bursátil
- * e intereses. Los datos que exige el bróker (nombre, documento, dirección…) no se
- * editan aquí: su corrección va con ms05 (HU-08 CA3, pendiente).
+ * e intereses. IdentificacionServicio coordina la edición de identificación y dirección
+ * con ms05 (S6-36: HU-08 CA3 del backlog / HU-05 CA3 de la especificación).
  */
 @Service
 public class PerfilServicio {

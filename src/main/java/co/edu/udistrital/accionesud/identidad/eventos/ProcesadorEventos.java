@@ -31,6 +31,9 @@ public class ProcesadorEventos {
     public static final String SUSCRIPCION_ACTIVADA = "SuscripcionActivada";
     public static final String SUSCRIPCION_CANCELADA = "SuscripcionCancelada";
     public static final String CUENTA_BROKER_CREADA = "CuentaBrokerCreada";
+    // S6-36: nombres provisionales; cambiar aquí al acordar la respuesta con ms05.
+    public static final String CUENTA_BROKER_ACTUALIZADA = "CuentaBrokerActualizada";
+    public static final String ACTUALIZACION_BROKER_RECHAZADA = "ActualizacionBrokerRechazada";
 
     private static final Pattern ESTADO_CUENTA = Pattern.compile("^[A-Z_]{2,30}$");
     private static final int LARGO_CUENTA = 64;
@@ -71,8 +74,31 @@ public class ProcesadorEventos {
             case SUSCRIPCION_CANCELADA -> premium(evento,
                 evento.booleano("cancelarAlFinal") ? evento.instante(PERIODO_FIN) : evento.ocurridoEn());
             case CUENTA_BROKER_CREADA -> cuentaBroker(evento);
+            default -> procesarSincronizacion(evento);
+        };
+    }
+
+    private Resultado procesarSincronizacion(EventoRecibido evento) {
+        return switch (evento.tipo()) {
+            case CUENTA_BROKER_ACTUALIZADA -> sincronizacionBroker(evento, false);
+            case ACTUALIZACION_BROKER_RECHAZADA -> sincronizacionBroker(evento, true);
             default -> Resultado.IGNORADO;
         };
+    }
+
+    /** Inbox y resolución atómicos. Una respuesta vieja o una segunda respuesta no altera el resultado. */
+    private Resultado sincronizacionBroker(EventoRecibido evento, boolean rechazado) {
+        int version = evento.enteroPositivo("versionDatos");
+        String motivo = rechazado ? evento.texto("motivo").strip() : null;
+        if (motivo != null && motivo.length() > 300) {
+            throw new EventoInvalidoException("motivo supera el máximo de 300 caracteres");
+        }
+        Optional<Usuario> usuario = usuarios.bloquearIdentificacion(evento.uuid(USUARIO_ID));
+        if (usuario.isEmpty() || !usuario.get().resolverSincronizacionBroker(version, motivo, reloj.instant())) {
+            return Resultado.IGNORADO;
+        }
+        usuarios.save(usuario.get());
+        return Resultado.APLICADO;
     }
 
     /** E28: ACTIVO → OPERACIONES_RESTRINGIDAS y publica E03 (sin actor: viene de ms09). */
