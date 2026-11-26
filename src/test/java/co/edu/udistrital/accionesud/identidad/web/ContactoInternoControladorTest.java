@@ -9,12 +9,14 @@ import co.edu.udistrital.accionesud.identidad.PropiedadesMs01;
 import co.edu.udistrital.accionesud.identidad.PropiedadesSesion;
 import co.edu.udistrital.accionesud.identidad.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.identidad.config.SeguridadConfig;
+import co.edu.udistrital.accionesud.identidad.dominio.Rol;
 import co.edu.udistrital.accionesud.identidad.jwt.EmisorTokens;
 import co.edu.udistrital.accionesud.identidad.jwt.JwtConfig;
 import co.edu.udistrital.accionesud.identidad.servicio.ContactoServicio;
 import co.edu.udistrital.accionesud.identidad.servicio.ContactoServicio.Contacto;
 import co.edu.udistrital.accionesud.identidad.servicio.UsuarioNoEncontradoException;
 import co.edu.udistrital.accionesud.identidad.sesion.ListaRevocacion;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,5 +61,28 @@ class ContactoInternoControladorTest {
         when(servicio.obtener(ID)).thenThrow(new UsuarioNoEncontradoException());
 
         mvc.perform(get(RUTA)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void contactosPorRolSinToken() throws Exception {
+        when(servicio.conRoles(List.of(Rol.ADMINISTRADOR, Rol.OFICIAL_CUMPLIMIENTO)))
+            .thenReturn(List.of(new Contacto(ID, "Ana", "ana@correo.com", "+573001234567")));
+
+        mvc.perform(get("/interno/usuarios/contactos")
+                .param("rol", "ADMINISTRADOR").param("rol", "OFICIAL_CUMPLIMIENTO"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].usuarioId").value(ID.toString()))
+            .andExpect(jsonPath("$[0].correo").value("ana@correo.com"));
+    }
+
+    @Test
+    void rolDesconocidoDevuelve400() throws Exception {
+        mvc.perform(get("/interno/usuarios/contactos").param("rol", "PIRATA"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sinRolDevuelve400() throws Exception {
+        mvc.perform(get("/interno/usuarios/contactos")).andExpect(status().isBadRequest());
     }
 }
