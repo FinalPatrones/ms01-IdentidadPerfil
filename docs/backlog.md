@@ -50,6 +50,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [x] 02-nov · Correcciones de SonarQube: `UPDATE` de V3 con `WHERE`, `SecureRandom` reutilizado en `AdministradorInicial` y `@Bean(RECUPERACION)` sin `@Qualifier` (apunte `2026-11-02-correcciones-sonarqube.md`).
 - [x] 08-nov · `GET /interno/usuarios/{id}/contacto` para ms08 (avisos por el canal preferido, S5-02 · AUD-157). Apunte `2026-11-08-contacto-interno-ms08.md`.
 
+- [x] 25-nov · `GET /interno/usuarios/contactos?rol=` para que ms08 avise al personal interno de anomalías y casos de fraude (S7-08, AUD-312). Rama `feat/ms01/notificaciones/contactos-por-rol`.
+
 ## Pendiente
 
 - [ ] AUD-232: `avatar` en `/admin/usuarios`; borrar `usuarios/{id}/` en db21 al anonimizar (habeas data); barrido semanal de blobs huérfanos.
